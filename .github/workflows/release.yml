@@ -5,7 +5,27 @@ on:
     types: [published]
 
 jobs:
+  verify-version:
+    name: Check the tagged source version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the release tag with the original manifest
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $version = (Get-Content -LiteralPath src/manifest.json -Raw | ConvertFrom-Json).version
+          if (($env:RELEASE_TAG -replace '^v', '') -cne $version) {
+            throw "Release $env:RELEASE_TAG points to commit $env:GITHUB_SHA with manifest version $version. Check that the release tag points to the intended commit."
+          }
+
   publish:
+    needs: verify-version
     uses: Macro-Deck-App/GitHub-Actions/.github/workflows/publish-plugin.yml@v1
     permissions:
       contents: read

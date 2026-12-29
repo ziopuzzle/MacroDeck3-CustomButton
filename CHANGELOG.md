@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.49.4 — Store packaging fix
+
+- Fixed a Store upload failure caused by bundled NuGet metadata files (`.nuspec`). Packages still include the dependency list, licenses, and third-party notices.
+- The release workflow now checks that the tag matches the plugin version in the tagged source before building.
+
 ## 0.49.3 — array indices from display data
 
 - Use `arr[idx]` or `playlist[idx].title` in action targets. The action reads `idx` from the same source as the array. As with literal indices, `0` selects the first item and `-1` selects the last.

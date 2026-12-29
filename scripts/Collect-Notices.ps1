@@ -31,17 +31,20 @@ foreach ($name in ($packages.Keys | Sort-Object)) {
     $path = Join-Path $cache $name.ToLowerInvariant()
     $spec = Get-ChildItem $path -Filter '*.nuspec' | Select-Object -First 1
     if (-not $spec) { throw "No NuGet metadata found for $name" }
-    [xml]$xml = Get-Content $spec.FullName
+    # NuGet manifests supply attribution, but the Store rejects .nuspec files in plugins.
+    [xml]$xml = Get-Content -LiteralPath $spec.FullName -Raw
     $m = $xml.package.metadata
-    $folder = Join-Path $target ($name.Replace('/', '-'))
-    New-Item -ItemType Directory -Force $folder | Out-Null
-    Copy-Item $spec.FullName $folder
     $copyrightNode = $m.SelectSingleNode("*[local-name()='copyright']")
     $copyright = if ($copyrightNode) { $copyrightNode.InnerText } else { [string]$m.authors }
     $license = $m.license.InnerText
     $index.Add("| $name | $license | $($copyright.Replace('|','/')) |")
-    foreach ($file in Get-ChildItem $path -File | Where-Object Name -Match '^(LICENSE|NOTICE|THIRD.PARTY.NOTICES)(\.|$)') {
-        Copy-Item $file.FullName $folder
+    $notices = @(Get-ChildItem -LiteralPath $path -File | Where-Object Name -Match '^(LICENSE|NOTICE|THIRD.PARTY.NOTICES)(\.|$)')
+    $folder = Join-Path $target ($name.Replace('/', '-'))
+    if ($notices.Count -gt 0 -or $m.license.type -eq 'file') {
+        New-Item -ItemType Directory -Force $folder | Out-Null
+    }
+    foreach ($file in $notices) {
+        Copy-Item -LiteralPath $file.FullName -Destination $folder
     }
     if ($m.license.type -eq 'file') {
         $licensePath = Join-Path $path $license
@@ -56,3 +59,9 @@ Copy-Item (Join-Path $repo 'licenses/*.txt') $target
 Copy-Item (Join-Path $repo 'LICENSE') $Stage
 Copy-Item (Join-Path $repo 'docs/privacy.md') (Join-Path $Stage 'PRIVACY.md')
 Copy-Item (Join-Path $repo 'docs/distribution.md') (Join-Path $Stage 'DISTRIBUTION.md')
+
+# Both build paths finish staging here. CLI publication validation alone
+# does not catch NuGet metadata in the upload.
+$unexpected = Get-ChildItem -LiteralPath $Stage -Recurse -File -Force |
+    Where-Object Extension -EQ '.nuspec' | Select-Object -First 1
+if ($unexpected) { throw "Remove NuGet package metadata from the plugin output: $($unexpected.FullName)" }

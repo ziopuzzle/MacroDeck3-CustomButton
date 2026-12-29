@@ -93,7 +93,9 @@ dotnet build Ziopuzzle.CustomButton.slnx -c Release -warnaserror
 dotnet test Ziopuzzle.CustomButton.slnx -c Release --no-build
 ```
 
-Publishing a GitHub release triggers the [release workflow](.github/workflows/release.yml) to build the distribution packages. If you need a local package, `./build.ps1` includes the plugin and editor for Windows x64. Use `./build.ps1 -AllPlatforms` for all five runtime targets. Local packages are written to `artifacts/`. See [public repository contents](docs/repository-content.md) for source and documentation policy.
+Before publishing a GitHub release, push the intended commit and point the release tag at it. The [release workflow](.github/workflows/release.yml) checks that the tag matches the version in that commit's `src/manifest.json` before building the distribution packages.
+
+If you need a local package, `./build.ps1` includes the plugin and editor for Windows x64. Use `./build.ps1 -AllPlatforms` for all five runtime targets. Local packages are written to `artifacts/`. See [public repository contents](docs/repository-content.md) for source and documentation policy.
 
 ## Release history
 
