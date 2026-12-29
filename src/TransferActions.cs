@@ -16,7 +16,8 @@ internal static class TransferData
         Description = "Optional: use this Custom Button's saved initial JSON. Empty uses the widget running this action, only when its Channel matches. Select a source explicitly when copying another widget's data.",
         AllowSelf = true
     });
-    internal static ActionParameter Key() => ActionParameter.Text("key", label: "Source data name", defaultValue: "value", required: true);
+    internal static ActionParameter Key(string? defaultValue = null) => ActionParameter.Text("key", label: "Source target",
+        defaultValue: defaultValue, required: true, description: DataTarget.Help);
     internal static string Read(ActionExecutionContext context, string name) => UpdateValueAction.Parameter(context, name).Trim();
     internal static async Task<IReadOnlyDictionary<string, JsonElement>> Snapshot(DataHub hub, ActionExecutionContext context,
         Func<string, CancellationToken, Task<WidgetDataSnapshot?>>? readWidget)
@@ -41,14 +42,10 @@ internal static class TransferData
         return values;
     }
     internal static async Task<JsonElement> Value(DataHub hub, ActionExecutionContext context,
-        Func<string, CancellationToken, Task<WidgetDataSnapshot?>>? readWidget, bool detailedTarget = false)
+        Func<string, CancellationToken, Task<WidgetDataSnapshot?>>? readWidget)
     {
         var key = Read(context, "key");
-        if (detailedTarget) return DataTarget.Read(await Snapshot(hub, context, readWidget), key);
-        DataHub.ValidateName(key);
-        if (!(await Snapshot(hub, context, readWidget)).TryGetValue(key, out var value))
-            throw new FormatException($"No display value named '{key}' exists in initial JSON or Channel data.");
-        return value;
+        return DataTarget.Read(await Snapshot(hub, context, readWidget), key);
     }
 }
 
@@ -70,16 +67,20 @@ public sealed class CopyDisplayValueAction(DataHub hub, Func<string, Cancellatio
     public LocalizedText Description => "Copy one display value to a channel, preserving its JSON type. Other destination values are kept.";
     public IReadOnlyList<ActionParameter> Parameters { get; } =
     [
-        TransferData.Channel(), TransferData.InitialWidget(), TransferData.Key(),
+        TransferData.Channel(), TransferData.InitialWidget(), TransferData.Key("value"),
         ActionParameter.Text("destinationChannel", label: "Destination channel", required: true,
             description: "Must match the Channel of the receiving widget or modal. This copies data, not XML or initial JSON. Check live values in Diagnostics > Refresh diagnostics."),
-        ActionParameter.Text("destinationKey", label: "Destination data name", description: "Leave empty to use the source data name.")
+        ActionParameter.Text("destinationKey", label: "Destination data name", description: "Enter a name such as selectedTitle for an indexed source. Leave empty to reuse a plain source name.")
     ];
     public IActionExecutor CreateExecutor() => new TransferExecutor(async context =>
     {
         var value = await TransferData.Value(hub, context, readWidget);
         var key = TransferData.Read(context, "destinationKey");
-        if (key.Length == 0) key = TransferData.Read(context, "key");
+        if (key.Length == 0)
+        {
+            key = TransferData.Read(context, "key");
+            if (key.Contains('[')) throw new FormatException("Enter a Destination data name for a source with brackets, such as selectedTitle.");
+        }
         hub.Update(TransferData.Read(context, "destinationChannel"), new Dictionary<string, JsonElement> { [key] = value });
     });
 }
@@ -132,7 +133,7 @@ public sealed class WriteDisplayVariableAction(DataHub hub, Func<IUserVariableAp
     public IReadOnlyList<ActionParameter> Parameters { get; } =
     [
         TransferData.Channel(), TransferData.InitialWidget(),
-        ActionParameter.Text("key", label: "Source target", required: true, description: DataTarget.Help),
+        TransferData.Key(),
         ActionParameter.Autocomplete("variable", label: "Destination variable", optionsSourceId: "macrodeck.user-variables", required: true,
             description: "Select a variable name, not a value binding. Create the variable in Macro Deck first."),
         VariableDestination.Scope()
@@ -145,7 +146,7 @@ public sealed class WriteDisplayVariableAction(DataHub hub, Func<IUserVariableAp
             context.CancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var value = await TransferData.Value(hub, context, readWidget, detailedTarget: true);
+                var value = await TransferData.Value(hub, context, readWidget);
                 var name = TransferData.Read(context, "variable");
                 if (name.Length == 0) throw new FormatException("Select a destination variable.");
                 var api = variables();

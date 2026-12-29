@@ -61,6 +61,46 @@ public class EditDataActionTests
     }
 
     [Test]
+    public async Task EditTargetsResolveNamedIndicesAtEachArrayLevel()
+    {
+        var hub = Hub();
+        hub.Update("test", DataHub.ParseValues("""{"rows":[["first"],["a","b"]],"row":1,"column":"0"}"""));
+        Assert.That((await Run(hub, "set", ("key", "rows[row][column]"), ("value", "updated"))).Status, Is.EqualTo(ActionResultStatus.Succeeded));
+        Assert.That((await Run(hub, "add", ("key", "rows[row]"), ("index", "column"), ("value", "new"))).Status, Is.EqualTo(ActionResultStatus.Succeeded));
+        Assert.That(hub.Read("test")["rows"].GetRawText(), Is.EqualTo("""[["first"],["new","updated","b"]]"""));
+        await Run(hub, "set", ("key", "column"), ("value", "-1"));
+        Assert.That((await Run(hub, "remove", ("key", "rows[row][column]"))).Status, Is.EqualTo(ActionResultStatus.Succeeded));
+        Assert.That(hub.Read("test")["rows"].GetRawText(), Is.EqualTo("""[["first"],["new","updated"]]"""));
+    }
+
+    [Test]
+    public void NamedIndicesHonorExactDottedKeysAndLeaveQuotedPropertiesLiteral()
+    {
+        var data = DataHub.ParseValues("""{"arr":["a","b"],"state":{"idx":1},"state.idx":0,"idx":1,"obj":{"idx":"literal","1":"one"}}""");
+        Assert.That(DataTarget.Read(data, "arr[state.idx]").GetString(), Is.EqualTo("a"));
+        Assert.That(DataTarget.Read(data, "arr[idx]").GetString(), Is.EqualTo("b"));
+        Assert.That(DataTarget.Read(data, """obj["idx"]""").GetString(), Is.EqualTo("literal"));
+        Assert.Throws<FormatException>(() => DataTarget.Read(data, "obj[idx]"));
+    }
+
+    [TestCase("set", "playlist[missing].title", "")]
+    [TestCase("set", "settings[idx]", "")]
+    [TestCase("remove", "playlist[invalid]", "")]
+    [TestCase("remove", "playlist[far]", "")]
+    [TestCase("add", "playlist", "invalid")]
+    [TestCase("add", "playlist", "negative")]
+    [TestCase("add", "playlist", "far")]
+    public async Task InvalidNamedIndexCannotChangeLiveData(string operation, string target, string insertIndex)
+    {
+        var hub = Hub();
+        hub.Update("test", DataHub.ParseValues("""{"idx":0,"invalid":"not an index","far":3,"negative":-1}"""));
+        var revision = hub.Revision("test");
+        var result = await Run(hub, operation, ("key", target), ("index", insertIndex), ("value", "new"));
+        Assert.That(result.ErrorCode, Is.EqualTo(ActionErrorCodes.InvalidParameter));
+        Assert.That(hub.Revision("test"), Is.EqualTo(revision));
+    }
+
+    [Test]
     public async Task ExistingDottedTopLevelNameWinsAndQuotedRootDisambiguates()
     {
         var hub = Hub();
@@ -146,6 +186,22 @@ public class EditDataActionTests
             .ExecuteAsync(Context(("key", "playlist[-1]"), ("variable", "output")));
         Assert.That(result.Status, Is.EqualTo(ActionResultStatus.Failed));
         Assert.That(hub.Read("test")["playlist"][0].GetString(), Is.EqualTo("replacement"));
+    }
+
+    [TestCase("0", false)]
+    [TestCase("null", false)]
+    [TestCase("1", true)]
+    public async Task PopRechecksTheNamedIndexAfterWritingTheVariable(string next, bool success)
+    {
+        var hub = Hub();
+        hub.Update("test", DataHub.ParseValues("""{"idx":1}"""));
+        var api = new Variables { DuringWrite = () => hub.Update("test", DataHub.ParseValues("{\"idx\":" + next + "}")) };
+        var result = await new EditDisplayDataAction(hub, "remove", () => api).CreateExecutor()
+            .ExecuteAsync(Context(("key", "playlist[idx]"), ("variable", "output")));
+        Assert.That(api.Value, Is.EqualTo("""{"title":"Second"}"""));
+        Assert.That(result.Status, Is.EqualTo(success ? ActionResultStatus.Succeeded : ActionResultStatus.Failed));
+        Assert.That(hub.Read("test")["playlist"].GetArrayLength(), Is.EqualTo(success ? 1 : 2));
+        Assert.That(DataTarget.Read(hub.Read("test"), "playlist[0].title").GetString(), Is.EqualTo("First"));
     }
 
     [TestCase("owner", "owner", null, null)]

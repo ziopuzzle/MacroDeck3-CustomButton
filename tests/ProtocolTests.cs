@@ -21,6 +21,16 @@ public class ProtocolTests
         Assert.That((await connection.WidgetTypeProvider.GetWidgetTypesAsync()).Succeeded, Is.True);
         var action = await connection.Actions.ExecuteAsync("set-value", new Dictionary<string, object?> { ["channel"] = "demo", ["key"] = "value", ["value"] = 81 });
         Assert.That(action.Succeeded, Is.True);
+        var source = await connection.Actions.ExecuteAsync("set-data", new Dictionary<string, object?>
+        {
+            ["channel"] = "list", ["json"] = """{"arr":["1","2","3"],"idx":2}"""
+        });
+        Assert.That(source.Succeeded, Is.True);
+        var copy = await connection.Actions.ExecuteAsync("copy-value", new Dictionary<string, object?>
+        {
+            ["channel"] = "list", ["key"] = "arr[idx]", ["destinationChannel"] = "demo", ["destinationKey"] = "title"
+        });
+        Assert.That(copy.Succeeded, Is.True);
         var opened = await connection.InvokeAsync("ui", "provider", "session.open", new UiSessionOpenArguments
         {
             SessionId = "wire-widget", SurfaceKind = "widget", SessionMode = "shared", UiModelVersion = 1,
@@ -43,6 +53,7 @@ public class ProtocolTests
         }
         var tree = snapshot.Value.Deserialize<UiTree>(PluginProtocolJson.Options)!;
         Assert.That(ButtonTests.Text(tree, ".value"), Is.EqualTo("81%"));
+        Assert.That(ButtonTests.Text(tree, ".title"), Is.EqualTo("3"));
         Assert.That(ButtonTests.Nodes(tree.Root).All(n => n.Type.StartsWith("ui.")), Is.True);
         // The SDK stub records UI callbacks but does not implement the client's renderer/ack path.
         // Tree rendering and patch sequencing are covered separately; this asserts real process transport.

@@ -42,6 +42,91 @@ public class TransferActionTests
         Assert.That(api.Last, Is.EqualTo(("output", "owner", "a")));
     }
 
+    [Test]
+    public async Task NamedArrayIndexUsesTheSourceSnapshotAndIsReadAgainOnEveryAction()
+    {
+        var hub = new DataHub();
+        Task<WidgetDataSnapshot?> Saved(string id, CancellationToken ct) => Task.FromResult<WidgetDataSnapshot?>(
+            new(id, CustomButtonIntegration.TypeId, JsonSerializer.SerializeToElement(new
+            { channel = "source", initialValues = """{"arr":["1","2","3"],"idx":2}""" })));
+        var api = new Variables();
+        var write = new WriteDisplayVariableAction(hub, () => api, Saved).CreateExecutor();
+        var copy = new CopyDisplayValueAction(hub, Saved).CreateExecutor();
+        var ctx = Context(("channel", "source"), ("key", "arr[idx]"), ("variable", "output"),
+            ("destinationChannel", "target"), ("destinationKey", "selected"));
+        hub.Update("target", DataHub.ParseValues("""{"idx":1}"""));
+        async Task Check(string expected)
+        {
+            Assert.That((await write.ExecuteAsync(ctx)).Status, Is.EqualTo(ActionResultStatus.Succeeded));
+            Assert.That(api.Last.Value, Is.EqualTo(expected));
+            Assert.That((await copy.ExecuteAsync(ctx)).Status, Is.EqualTo(ActionResultStatus.Succeeded));
+            Assert.That(hub.Read("target")["selected"].GetString(), Is.EqualTo(expected));
+        }
+        await Check("3");
+        hub.Update("source", DataHub.ParseValues("""{"idx":"0"}"""));
+        await Check("1");
+        hub.Update("source", DataHub.ParseValues("""{"idx":-1,"arr":["start","end"]}"""));
+        await Check("end");
+    }
+
+    [TestCase("arr[state.idx].position", "42")]
+    [TestCase("arr[state.idx].enabled", "true")]
+    [TestCase("arr[state.idx].metadata", """{"artist":"Name"}""")]
+    [TestCase("arr[state.idx].notes", "null")]
+    public async Task CopyIndexedPropertyPreservesJsonType(string key, string expected)
+    {
+        var hub = new DataHub();
+        hub.Update("source", DataHub.ParseValues("""
+            {"state":{"idx":1},"arr":[{},{"position":42,"enabled":true,"metadata":{"artist":"Name"},"notes":null}]}
+            """));
+        var result = await new CopyDisplayValueAction(hub).CreateExecutor().ExecuteAsync(Context(
+            ("channel", "source"), ("key", key), ("destinationChannel", "source"), ("destinationKey", "selected")));
+        Assert.That(result.Status, Is.EqualTo(ActionResultStatus.Succeeded));
+        Assert.That(hub.Read("source")["selected"].GetRawText(), Is.EqualTo(expected));
+        Assert.That(hub.Read("source")["arr"].GetArrayLength(), Is.EqualTo(2));
+    }
+
+    [TestCase(null)]
+    [TestCase("null")]
+    [TestCase("true")]
+    [TestCase("1.5")]
+    [TestCase("\"bad\"")]
+    [TestCase("\"1.2\"")]
+    [TestCase("[]")]
+    [TestCase("{}")]
+    [TestCase("2")]
+    [TestCase("-3")]
+    [TestCase("2147483648")]
+    public async Task InvalidNamedIndexDoesNotWriteOrCopy(string? index)
+    {
+        var hub = new DataHub();
+        hub.Update("source", DataHub.ParseValues("""{"arr":["a","b"]}"""));
+        if (index != null) hub.Update("source", DataHub.ParseValues("{\"idx\":" + index + "}"));
+        hub.Update("target", DataHub.ParseValues("""{"keep":1}"""));
+        var revision = hub.Revision("target");
+        var api = new Variables();
+        var ctx = Context(("channel", "source"), ("key", "arr[idx]"), ("variable", "output"),
+            ("destinationChannel", "target"), ("destinationKey", "keep"));
+        var write = await new WriteDisplayVariableAction(hub, () => api).CreateExecutor().ExecuteAsync(ctx);
+        var copy = await new CopyDisplayValueAction(hub).CreateExecutor().ExecuteAsync(ctx);
+        Assert.That(write.ErrorCode, Is.EqualTo(ActionErrorCodes.InvalidParameter));
+        Assert.That(copy.ErrorCode, Is.EqualTo(ActionErrorCodes.InvalidParameter));
+        Assert.That(api.Calls, Is.Zero);
+        Assert.That(hub.Revision("target"), Is.EqualTo(revision));
+    }
+
+    [Test]
+    public async Task IndexedCopyWithoutADestinationNameCannotOverwriteItsArray()
+    {
+        var hub = new DataHub();
+        hub.Update("source", DataHub.ParseValues("""{"arr":[1,2],"idx":0}"""));
+        var revision = hub.Revision("source");
+        var result = await new CopyDisplayValueAction(hub).CreateExecutor().ExecuteAsync(Context(
+            ("channel", "source"), ("key", "arr[idx]"), ("destinationChannel", "source")));
+        Assert.That(result.ErrorCode, Is.EqualTo(ActionErrorCodes.InvalidParameter));
+        Assert.That(hub.Revision("source"), Is.EqualTo(revision));
+    }
+
     [TestCase("")][TestCase("selected")]
     public async Task DoesNotMixInitialValuesFromAnotherChannel(string selected)
     {

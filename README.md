@@ -13,7 +13,7 @@ An independent plugin by ziopuzzle, not an official Macro Deck product. See [pri
 
 ## Requirements and installation
 
-- Custom Button 0.49.2 requires **Macro Deck 3.1.2 or later**. The SDK, UI libraries and CLI are pinned to 3.1.2.
+- Requires **Macro Deck 3.1.2 or later**. The SDK, UI libraries and CLI are pinned to 3.1.2.
 - For Macro Deck 3.0.0 through 3.1.1, select Custom Button **0.49.0** from the [Store's **Version** menu](https://docs.macro-deck.app/guide/concepts/) if it is available for your platform.
 - Development requires **.NET 10 SDK** and **PowerShell 7**.
 - Packaged builds require .NET 10 and ASP.NET Core 10 shared runtimes. The native editor and NuGet dependencies are included, but Microsoft runtimes are not. See [distribution details](docs/distribution.md).
@@ -55,6 +55,7 @@ To switch colors from a button or automation, save the integration settings once
 
 - Layout: `stack`, `layer`, `scroll`, `repeat`, modifiers and responsive layouts, with conditional styles, expressions and numeric formatting.
 - Data: range bars, History Graph, clocks and time-based progress bars.
+- [Action targets](docs/actions.md#using-a-display-value-as-an-array-index) can select array items by position (`arr[0]`) or by a display value (`arr[idx]`).
 - Images: local files, HTTP/HTTPS URLs, installed Icon Packs and music-player artwork, with data bindings, opacity and crossfade. See [images](docs/images.md).
 - Inline SVG supports shapes, paths, text and gradients with XML-safe variable bindings. Macro Deck can render the default size directly. See [variable SVG](docs/svg.md) for sizing and compatibility.
 - Geometry: rectangles, circles, capsules, lines, paths, sectors and polygons.

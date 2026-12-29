@@ -30,12 +30,26 @@ All three single-target editing actions use the same notation:
 | `settings.volume` | A property inside an object |
 | `playlist[2]` | The third array item (indices start at 0) |
 | `playlist[2].title` | A property of the third item |
+| `playlist[idx].title` | The title of the item at the index stored in `idx` |
 | `playlist[-1]` | The last array item; useful for popping a stack |
 | `settings["a.b"]` | A literal property name containing a dot |
 
 Target fields start empty; examples are help text, not prefilled data names. Quoted names use JSON string escaping. Existing exact top-level names take precedence: if a Channel contains a key literally named `settings.volume`, that key is selected. Use `["settings"].volume` to explicitly select the nested property instead. Legacy saved Set display value actions without an Input format parameter keep their original literal-name behavior.
 
 Host variable bindings can supply part of a target (for example the index inside `playlist[...].title`). Insert the event's itemIndex using the host variable picker. These fields do not evaluate Custom Button XML functions.
+
+### Using a display value as an array index
+
+Since 0.49.3, enter `arr[idx]` directly in **Source target**. With the following data, `idx` is `2`, so the action reads the third item, the string `"3"`.
+
+```json
+{"arr":["1","2","3"],"idx":2}
+```
+
+- **Write display value to variable** writes the selected item to a Macro Deck variable. **Copy display value** copies it to a channel. For a source with brackets, set **Destination data name** to a plain name such as `selected`. Both actions read the array and index from the same source widget and channel, with live data overriding saved initial values.
+- **Set display value**, **Insert array item** and **Remove display value** use live channel data for both the array and the index. In **Insert before index**, use `idx` without brackets. Positions range from `0` through the array length. Leave the field blank to append.
+- The action looks up the index each time it runs. Use an integer or a numeric string representing an integer. `0` selects the first item, `-1` the last. A missing, fractional or out-of-range index fails the action before it writes anything.
+- You can use a dotted property (`arr[state.idx]`) or an index at each level (`rows[row][column]`). An exact key such as `state.idx` takes precedence over a nested property. Quoted names such as `settings["idx"]` still select literal properties.
 
 ### Values and initialization
 
@@ -53,7 +67,7 @@ Choose an existing writable Macro Deck variable in **Store removed value in vari
 
 For a stack, remove `playlist[-1]`; for a queue, remove `playlist[0]`. Write the removed value to a text variable, then reference that variable in following actions.
 
-Variable writing happens before deletion. A rejected write leaves data unchanged. The host variable store and Channel cannot form one transaction: if the source changes while the variable write is pending, the variable may already contain the old value, but removal fails rather than deleting a different item. Avoid concurrent writers for a pop sequence.
+Variable writing happens before deletion. A rejected write leaves data unchanged. If the source array or the selected index changes while the write is pending, the variable may already contain the old value. The action then reports a failure and skips deletion. Avoid concurrent writers for a pop sequence.
 
 ### Repeated control example
 
@@ -92,7 +106,7 @@ These actions combine the source Custom Button's **saved Initial JSON** with its
 
 | Action | Behavior |
 |---|---|
-| Copy display value | Copies one effective value to Destination channel. An empty Destination data name keeps the source name. Other destination keys remain unchanged. |
+| Copy display value | Copies one effective value, including nested properties and array items such as `playlist[idx].title`. For plain sources, an empty Destination data name keeps the source name. Enter a destination name for sources with brackets. Other destination keys remain unchanged. |
 | Copy display data | Copies all effective keys. Merge overwrites matching keys and keeps other destination keys; Replace removes other destination keys. The default is Merge. |
 | Write display value to variable | Sets an existing writable Macro Deck variable using Source target, including nested properties and array items such as `settings.volume` or `playlist[-1].title`. Exact top-level names take precedence; use `["settings"].volume` to explicitly select a nested property. Select the destination variable name, not `{{ vars.name }}`. |
 

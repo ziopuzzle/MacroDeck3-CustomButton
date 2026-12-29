@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.49.3 — array indices from display data
+
+- Use `arr[idx]` or `playlist[idx].title` in action targets. The action reads `idx` from the same source as the array. As with literal indices, `0` selects the first item and `-1` selects the last.
+
 ## 0.49.2 — segmented controls by ID
 
 - **Value changed** now includes `segmentId` and `previousSegmentId` for segmented controls. The existing `value` and `previousValue` fields still report zero-based indices.
