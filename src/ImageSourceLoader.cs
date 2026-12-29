@@ -1,4 +1,5 @@
 using System.Net.Http;
+using MacroDeck.Plugin.Protocol.Assets;
 
 namespace Ziopuzzle.CustomButton;
 
@@ -7,14 +8,18 @@ public static class ImageSourceLoader
 {
     public sealed record Image(byte[] Bytes, string MediaType)
     {
-        public double AspectRatio => ImageDimensions.AspectRatio(Bytes, MediaType);
+        public bool IsSvg => MediaType == UiResourceRules.SvgMediaType;
+        public double AspectRatio => IsSvg ? double.NaN : ImageDimensions.AspectRatio(Bytes, MediaType);
     }
-    public static async Task<Image> LoadAsync(string source, HttpClient http, int maxBytes, CancellationToken cancellationToken, Uri? hostUrl = null)
+    public static Task<Image> LoadAsync(string source, HttpClient http, int maxBytes, CancellationToken cancellationToken, Uri? hostUrl = null)
+        => LoadAsync(source, http, maxBytes, cancellationToken, hostUrl, preferHostSvg: false);
+
+    internal static async Task<Image> LoadAsync(string source, HttpClient http, int maxBytes, CancellationToken cancellationToken, Uri? hostUrl, bool preferHostSvg)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
         source = source.Trim();
         if (source.StartsWith(SvgTemplate.Prefix, StringComparison.Ordinal))
-            return await SvgRasterizer.RenderAsync(source, maxBytes, cancellationToken);
+            return await SvgRasterizer.PrepareAsync(source, maxBytes, cancellationToken, preferHostSvg);
         if (string.IsNullOrEmpty(source)) throw new FormatException("Choose an image file or an HTTP/HTTPS URL.");
         if (source.StartsWith("icon-pack:", StringComparison.OrdinalIgnoreCase))
         {
@@ -60,7 +65,7 @@ public static class ImageSourceLoader
             : data.StartsWith(new byte[] { 255, 216, 255 }) ? "image/jpeg"
             : data.StartsWith("GIF87a"u8) || data.StartsWith("GIF89a"u8) ? "image/gif"
             : data.Length >= 12 && data[..4].SequenceEqual("RIFF"u8) && data.Slice(8, 4).SequenceEqual("WEBP"u8) ? "image/webp"
-            : throw new FormatException("Use a PNG, JPEG, WebP or GIF image. SVG cannot be registered directly.");
+            : throw new FormatException("Use a PNG, JPEG, WebP or GIF image. For inline SVG, use the SVG component.");
         return new(bytes, type);
     }
 }

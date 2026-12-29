@@ -71,15 +71,29 @@ public static class ButtonEvents
     public static string ControlEventId(string name) => name.StartsWith("text-", StringComparison.Ordinal) ? name : name.StartsWith("position-", StringComparison.Ordinal) ? "trackpad-" + name[9..] : "element-" + name;
     private static bool IsControlEvent(string? id) => id != null && ControlNames.Keys.Any(name => ControlEventId(name) == id);
     public static JsonElement Empty => JsonSerializer.SerializeToElement(Array.Empty<object>());
-    public static JsonElement MoveFlow(JsonElement value, string triggerId, int offset)
+    internal static int MovableFlowIndex(JsonElement value, string triggerId, int offset)
     {
         if (offset is not (-1 or 1)) throw new ArgumentOutOfRangeException(nameof(offset));
-        var flows = JsonNode.Parse(value.GetRawText())!.AsArray();
-        var matches = flows.Select((flow, index) => (flow, index)).Where(p => p.flow?["triggerId"]?.ToString() == triggerId).ToArray();
-        if (matches.Length != 1) return value;
-        var from = matches[0].index; var to = from + offset;
-        if (to < 0 || to >= flows.Count) return value;
-        var item = flows[from]; flows.RemoveAt(from); flows.Insert(to, item);
+        if (string.IsNullOrEmpty(triggerId)) return -1;
+        var from = -1;
+        var index = 0;
+        foreach (var flow in value.EnumerateArray())
+        {
+            if (flow.TryGetProperty("triggerId", out var id) && id.ValueKind == JsonValueKind.String && id.ValueEquals(triggerId))
+            {
+                if (from >= 0) return -1; // A duplicate ID cannot identify a single event.
+                from = index;
+            }
+            index++;
+        }
+        return from >= 0 && from + offset >= 0 && from + offset < index ? from : -1;
+    }
+    public static JsonElement MoveFlow(JsonElement value, string triggerId, int offset)
+    {
+        var from = MovableFlowIndex(value, triggerId, offset);
+        if (from < 0) return value;
+        var flows = value.EnumerateArray().ToArray();
+        (flows[from], flows[from + offset]) = (flows[from + offset], flows[from]);
         return JsonSerializer.SerializeToElement(flows);
     }
     public static string FlowLabel(JsonElement flow, int index)

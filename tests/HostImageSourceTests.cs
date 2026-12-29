@@ -49,10 +49,28 @@ public class HostImageSourceTests
     public async Task InstalledIconUsesHostHandle(string source)
     {
         var registry = new Registry(); using var http = new HttpClient(new NoHttp());
-        await using var images = new SessionImages(registry, http);
-        await Ready(images, source);
-        Assert.That(registry.IconId, Is.EqualTo(Guid.Parse(Icon)));
-        Assert.That(images.Resolve("cover", source), Is.SameAs(registry.Handle));
+        await using (var images = new SessionImages(registry, http))
+        {
+            await Ready(images, source);
+            Assert.That(registry.IconId, Is.EqualTo(Guid.Parse(Icon)));
+            Assert.That(images.Resolve("cover", source), Is.SameAs(registry.Handle));
+        }
+        Assert.That(registry.Removed, Is.Empty, "Looking up an installed icon never allocates a named resource.");
+    }
+    [TestCase("icon-pack:" + Icon)]
+    [TestCase("")]
+    public async Task ReplacingRegisteredArtworkReleasesItsNameOnlyOnce(string replacement)
+    {
+        var registry = new Registry(); using var http = new HttpClient(new NoHttp());
+        await using (var images = new SessionImages(registry, http))
+        {
+            await Ready(images, Path);
+            var revision = images.Revision;
+            images.Resolve("cover", replacement);
+            for (var i = 0; i < 500 && images.Revision == revision; i++) await Task.Delay(10);
+            Assert.That(registry.Removed, Is.EqualTo(new[] { registry.Name }));
+        }
+        Assert.That(registry.Removed, Has.Count.EqualTo(1));
     }
     [TestCase("artwork:wrong")][TestCase("/api/music-player/artwork/id")][TestCase("icon-pack:invalid")]
     public void RejectsMalformedHostSources(string source) => Assert.Throws<FormatException>(() => HostImageSource.Parse(source));

@@ -5,7 +5,7 @@ namespace Ziopuzzle.CustomButton.Tests;
 
 public class AlphaTests
 {
-    [Test] public async Task AutoSizedInteractiveBackgroundKeepsAQuietSizingCopy()
+    [Test] public async Task AutoSizedTranslucentStackKeepsOneInteractiveCopy()
     {
         const string xml = """
             <stack id="player" padding="6%" gap="4%" background="#1a1a1a" justify="center">
@@ -26,16 +26,12 @@ public class AlphaTests
             hub.Update("demo", DataHub.ParseValues("{\"paused\":" + paused + "}")); session.Refresh();
             var nodes = ButtonTests.Nodes(session.BuildTree().Root).ToArray();
             var target = nodes.Single(n => n.Id.EndsWith(".playPause"));
-            var sizingBackground = target.Children[0];
-            Assert.That(sizingBackground.Type, Is.EqualTo("ui.modifier"), "A direct modifier remains relative in beta.11 and establishes the auto height.");
-            Assert.That(Opacity(sizingBackground), Is.EqualTo(160 / 255d));
-            var sizingStack = sizingBackground.Children.Single();
-            Assert.That(sizingStack.Properties["background"].GetString(), Is.EqualTo("#2196f3"));
-            Assert.That(sizingStack.Children, Has.Count.EqualTo(1));
-            Assert.That(Opacity(sizingStack.Children.Single()), Is.Zero);
-            foreach (var node in ButtonTests.Nodes(sizingBackground))
-                session.Dispatch(new() { NodeId = node.Id, Name = "press" });
-            Assert.That(inputs, Is.Empty, "Measurement copies cannot publish input events.");
+            Assert.That(target.Type, Is.EqualTo("ui.stack"));
+            Assert.That(target.Properties["background"].GetString(), Is.EqualTo("#2196f3a0"));
+            Assert.That(target.Children.Single().Type, Is.EqualTo("ui.text"));
+            Assert.That(nodes.Count(n => n.Type == "ui.text"), Is.EqualTo(3));
+            session.Dispatch(new() { NodeId = target.Children.Single().Id, Name = "press" });
+            Assert.That(inputs, Is.Empty);
             session.Dispatch(new() { NodeId = target.Id, Name = "press" });
             Assert.That(inputs.Single().ElementId, Is.EqualTo("playPause"));
             inputs.Clear();
@@ -54,13 +50,29 @@ public class AlphaTests
         await using var session = new ButtonSession(ButtonTests.Surface(), TestLayouts.Sample with { Layout = "<stack id='box' padding='10%' background='#12345680'><text id='label' color='#ffffff40'>CPU</text></stack>" }, null);
         var nodes = ButtonTests.Nodes(session.BuildTree().Root).ToArray();
         Assert.That(nodes.Any(n => n.Id.EndsWith(".message")), Is.False, System.Text.Json.JsonSerializer.Serialize(session.BuildTree()));
-        var background = nodes.Single(n => n.Id.EndsWith(".background"));
-        Assert.That(Opacity(background), Is.EqualTo(128 / 255d));
-        Assert.That(background.Children.Single().Properties["background"].GetString(), Is.EqualTo("#123456"));
+        var background = nodes.Single(n => n.Id.EndsWith(".box"));
+        Assert.That(background.Properties["background"].GetString(), Is.EqualTo("#12345680"));
+        Assert.That(background.Properties.ContainsKey("opacity"), Is.False);
         var label = nodes.Single(n => n.Id.EndsWith(".label"));
         Assert.That(label.Properties["color"].GetString(), Is.EqualTo("#ffffff40"));
         Assert.That(label.Properties["text"].GetString(), Is.EqualTo("CPU"));
-        Assert.That(nodes.Single(n => n.Id.EndsWith(".content")).Properties["padding"].GetProperty("basis").GetDouble(), Is.EqualTo(.1));
+        Assert.That(background.Properties["padding"].GetProperty("basis").GetDouble(), Is.EqualTo(.1));
+    }
+    [TestCase("scroll", "", "ui.list")]
+    [TestCase("stack", "borderStyle='none'", "ui.stack")]
+    [TestCase("stack", "borderStyle='static'", "ui.button")]
+    public async Task NestedContainersPaintAlphaWithoutDuplicatingTheirContents(string tag, string options, string type)
+    {
+        var xml = $"<stack id='outer' background='#11223388'><{tag} id='inner' {options} background='#4568'><text id='label'>One</text></{tag}></stack>";
+        await using var session = new ButtonSession(ButtonTests.Surface(), TestLayouts.Sample with { Layout = xml }, null);
+        var root = session.BuildTree().Root;
+        var outer = root.Children.Single();
+        var inner = outer.Children.Single();
+        Assert.That(outer.Properties["background"].GetString(), Is.EqualTo("#11223388"));
+        Assert.That(inner.Type, Is.EqualTo(type));
+        Assert.That(inner.Properties["background"].GetString(), Is.EqualTo("#44556688"));
+        Assert.That(inner.Children.Single().Type, Is.EqualTo("ui.text"));
+        Assert.That(ButtonTests.Nodes(root).Count(), Is.EqualTo(4));
     }
     [Test] public async Task ShapeFillAndStrokeUseIndependentAlpha()
     {

@@ -1,3 +1,4 @@
+using MacroDeck.Plugin.Protocol.Limits;
 using MacroDeck.Sdk.Ui;
 using MacroDeck.Ui.Model.Resources;
 using System.Security.Cryptography;
@@ -18,6 +19,8 @@ public sealed class SessionImages : IAsyncDisposable
         public DateTime RetryAfter;
         public DateTime StartAfter;
         public ImageSourceLoader.Image? CachedImage;
+        // Owned by the slot's single load task. Disposal waits for it before cleanup.
+        public bool MayHaveRegistration;
         public DateTime ReadAfter;
         public int Failures;
         public bool Active = true;
@@ -58,6 +61,13 @@ public sealed class SessionImages : IAsyncDisposable
             var slot = GetOrCreateSlot(id);
             var normalized = key.Length == 0 ? "#00000000" : DisplayColor.Parse(fallback).Hex;
             if (slot.ColorKey == key && slot.Fallback == normalized) return;
+            if (slot.ColorKey.Length == 0 && key.Length > 0)
+            {
+                slot.ColorReady = false;
+                slot.ColorAfter = default;
+                // An SVG registration returns no pixels for color analysis.
+                if (slot.CachedImage is { IsSvg: true }) slot.CachedImage = null;
+            }
             slot.ColorKey = key; slot.Fallback = normalized;
             slot.RetryAfter = default;
         }
@@ -126,6 +136,7 @@ public sealed class SessionImages : IAsyncDisposable
     private async Task LoadAsync(Slot slot, string source)
     {
         var stage = "download";
+        var registering = false;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -136,44 +147,49 @@ public sealed class SessionImages : IAsyncDisposable
             DateTime readAfter;
             string? fingerprint = null;
             string? average = null;
-            string colorKey;
+            bool needColor;
             lock (gate)
             {
-                colorKey = slot.ColorKey;
+                needColor = slot.ColorKey.Length > 0;
                 readAfter = slot.ReadAfter;
                 if (slot.Source == source && clock.GetUtcNow().UtcDateTime < readAfter) image = slot.CachedImage;
             }
-            if (source is "" or "—") { stage = "remove"; await registry.RemoveAsync(slot.Name, timeout.Token); }
-            else if (HostImageSource.Parse(source) is { } hostImage)
+            var hostImage = HostImageSource.Parse(source);
+            if (source is "" or "—") { stage = "remove"; await RemoveIfRegisteredAsync(slot, timeout.Token); }
+            else if (hostImage != null)
             {
                 stage = "host lookup";
                 if (hostImage.IconId is { } iconId)
                 {
                     resource = await registry.GetIconAsync(iconId, timeout.Token);
                     // Installed icons are host-owned handles, not our named resource slots.
-                    await registry.RemoveAsync(slot.Name, timeout.Token);
+                    await RemoveIfRegisteredAsync(slot, timeout.Token);
                 }
                 else
+                {
+                    registering = true;
                     resource = await registry.RegisterMusicPlayerArtworkAsync(slot.Name, hostImage.InstanceId!, hostImage.ArtworkId!, timeout.Token);
+                    if (resource != null) slot.MayHaveRegistration = true;
+                }
                 if (resource is null) throw new FormatException("The requested host image is unavailable.");
                 // The handle carries no dimensions. Let the client frame the decoded image.
                 aspectRatio = double.NaN;
             }
             else
             {
-                // Conservative local cap. The host also enforces its negotiated resource quotas.
                 if (image == null)
                 {
-                    image = await ImageSourceLoader.LoadAsync(source, http, 2 * 1024 * 1024, timeout.Token, hostUrl);
+                    image = await ImageSourceLoader.LoadAsync(source, http, ProtocolLimits.MaxUiResourceBytes, timeout.Token, hostUrl,
+                        preferHostSvg: !needColor);
                     readAfter = source.StartsWith(SvgTemplate.Prefix, StringComparison.Ordinal)
                         ? DateTime.MaxValue : clock.GetUtcNow().UtcDateTime.AddSeconds(30);
                 }
-                aspectRatio = image.AspectRatio;
                 stage = "register";
-                // The SDK checks the hash with the host first. An intact slot keeps its URL;
-                // an absent slot requests the bytes again even when the source never changed.
-                resource = await registry.RegisterAsync(slot.Name, image.Bytes, image.MediaType, timeout.Token);
-                if (colorKey.Length > 0)
+                registering = true;
+                (resource, image) = await RegisterImageAsync(slot.Name, image, timeout.Token);
+                slot.MayHaveRegistration = true;
+                aspectRatio = image.AspectRatio;
+                if (needColor)
                 {
                     fingerprint = resource.ContentHash ?? Convert.ToHexString(SHA256.HashData(image.Bytes));
                     lock (gate) if (slot.ColorFingerprint == fingerprint) average = slot.Color;
@@ -186,11 +202,11 @@ public sealed class SessionImages : IAsyncDisposable
             }
             lock (gate)
             {
-                if (slot.Source == source)
+                if (slot.Source == source && needColor == (slot.ColorKey.Length > 0))
                 {
                     slot.Resource = resource; slot.AspectRatio = aspectRatio;
                     slot.CachedImage = image; slot.ReadAfter = readAfter;
-                    if (HostImageSource.Parse(source)?.InstanceId == null)
+                    if (hostImage?.InstanceId == null)
                     { slot.Color = average; slot.ColorFingerprint = fingerprint; slot.ColorReady = true; }
                     slot.Failures = 0;
                     var now = clock.GetUtcNow().UtcDateTime;
@@ -206,6 +222,8 @@ public sealed class SessionImages : IAsyncDisposable
         }
         catch (Exception e)
         {
+            // Cancellation may arrive after the host accepted a name but before it replied.
+            if (registering && e is OperationCanceledException) slot.MayHaveRegistration = true;
             if (!lifetime.IsCancellationRequested)
             {
                 // Do not log URLs: cover-art URLs can contain access tokens.
@@ -240,6 +258,29 @@ public sealed class SessionImages : IAsyncDisposable
             Interlocked.Increment(ref revision);
         }
     }
+    private async Task<(UiResource Resource, ImageSourceLoader.Image Image)> RegisterImageAsync(
+        string name, ImageSourceLoader.Image image, CancellationToken ct)
+    {
+        try
+        {
+            // The SDK checks the hash first. A lost registration requests the bytes again.
+            return (await registry.RegisterAsync(name, image.Bytes, image.MediaType, ct), image);
+        }
+        catch (UiResourceException e) when (image.IsSvg && e.ErrorCode == UiResourceErrorCode.Failed)
+        {
+            // A render refusal applies only to this document. Cache its PNG until the source changes.
+            var png = await SvgRasterizer.RenderFallbackAsync(image, ProtocolLimits.MaxUiResourceBytes, ct);
+            return (await registry.RegisterAsync(name, png.Bytes, png.MediaType, ct), png);
+        }
+    }
+
+    private async Task RemoveIfRegisteredAsync(Slot slot, CancellationToken ct)
+    {
+        if (!slot.MayHaveRegistration) return;
+        await registry.RemoveAsync(slot.Name, ct);
+        slot.MayHaveRegistration = false;
+    }
+
     private async Task RefreshArtworkColorAsync(Slot slot, string player, long generation)
     {
         try
@@ -279,7 +320,7 @@ public sealed class SessionImages : IAsyncDisposable
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         foreach (var slot in entries)
         {
-            try { await registry.RemoveAsync(slot.Name, timeout.Token); }
+            try { await RemoveIfRegisteredAsync(slot, timeout.Token); }
             catch (Exception) { /* Session teardown also releases resources at the host. */ }
         }
         lifetime.Dispose();

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.49.1 — Macro Deck 3.1.2 SDK and rendering improvements
+
+- **Requires Macro Deck 3.1.2 or later.** Updated the SDK, UI libraries and packaging CLI to 3.1.2.
+- Macro Deck renders standard 512 px inline SVGs directly. Custom Button renders a PNG for custom sizes, average color analysis or a document the host cannot draw. A changed SVG gets another chance to render in Macro Deck. Installed icons no longer trigger redundant resource removal requests.
+- Translucent stacks and repeated rows use native backgrounds. This removes hidden copies of their contents whose generated IDs could exceed the 128-character limit and prevent nested layouts from rendering. Scroll containers now preserve background alpha.
+- In **Event order**, **Move up** and **Move down** are disabled when the selected event cannot move in that direction.
+
 ## 0.49.0 — shared display values
 
 - Set reusable colors and other JSON values in the Custom Button integration settings. Widgets and modals use them for keys missing from both the channel and their own initial JSON. Saving updates open displays and preserves the defaults across restarts.

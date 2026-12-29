@@ -12,7 +12,7 @@ public static class LayoutLimits
     public const int XmlElements = 512;
     public const int XmlDepth = 32;
     public const int RepeatItems = 256;
-    // beta.15 allows 2,000 nodes, JSON depth 32, and 64 KiB per patch.
+    // Shared with the standalone editor. SdkUsageTests checks the host limits.
     // Reserve room for the session envelope and replace-node operation.
     public const int RenderNodes = 2000;
     public const int RenderBytes = 56 * 1024;

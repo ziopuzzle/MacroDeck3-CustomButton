@@ -1,4 +1,5 @@
 using MacroDeck.Plugin.Testing.Fakes;
+using MacroDeck.Sdk.Ui;
 using MacroDeck.Ui.Model.Resources;
 using MacroDeck.Ui.Runtime;
 using NUnit.Framework;
@@ -54,6 +55,7 @@ public class ImageRenderingTests
     [TestCase("local-gif")]
     [TestCase("http-png")]
     [TestCase("inline-svg")]
+    [TestCase("host-svg")]
     public async Task LostRegistrationIsRestoredAtTheSameClientUrl(string kind)
     {
         var context = new FakeIntegrationContext();
@@ -65,6 +67,7 @@ public class ImageRenderingTests
         {
             "local-gif" => tempFile,
             "http-png" => "https://example.invalid/cover.png",
+            "host-svg" => SvgSource(),
             _ => SvgTemplate.Source("<svg viewBox='0 0 4 4'><rect width='4' height='4'/></svg>", s => s, 64)
         };
         try
@@ -74,6 +77,8 @@ public class ImageRenderingTests
             await using var images = new SessionImages(context.UiResources, http, clock: clock);
             await Wait(() => images.Resolve("cover", source) != null);
             var saved = context.UiResources.Resources.Single();
+            if (kind == "host-svg")
+                Assert.That(System.Text.Encoding.UTF8.GetString(saved.Value.Content), Does.StartWith("<svg ").And.Contain("#ff0000"));
             await context.UiResources.RemoveAsync(saved.Key);
             if (kind == "local-gif") File.Delete(tempFile); // Recovery uses the bytes already displayed.
             var revision = images.Revision;
@@ -88,6 +93,109 @@ public class ImageRenderingTests
             Assert.That(handler.Calls, Is.EqualTo(kind == "http-png" ? 1 : 0));
         }
         finally { if (File.Exists(tempFile)) File.Delete(tempFile); }
+    }
+
+    private static string SvgSource(string color = "#ff0000") => SvgTemplate.Source(
+        $"<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect width='20' height='10' fill='{color}'/></svg>", s => s, 512);
+
+    private sealed class SvgRegistry : IUiResourceRegistry
+    {
+        public UiResourceErrorCode? SvgError;
+        public readonly List<string> Requests = [];
+        public Task<UiResource> RegisterAsync(string name, ReadOnlyMemory<byte> content, string mediaType, CancellationToken cancellationToken = default)
+        {
+            Requests.Add(mediaType);
+            if (mediaType == "image/svg+xml" && SvgError is { } error)
+                throw new UiResourceException(error, "SVG registration failed");
+            // Like the real host, return the PNG handle, never the original SVG document.
+            return Task.FromResult(new UiResource { ResourceId = name, MediaType = "image/png" });
+        }
+        public Task RemoveAsync(string name, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    [Test] public async Task HostSvgUsesClientFramingAndSwitchesToLocalPixelsWhenAverageColorIsEnabled()
+    {
+        var registry = new SvgRegistry(); var clock = new Clock(); using var http = new HttpClient();
+        await using var images = new SessionImages(registry, http, clock: clock);
+        var source = SvgSource();
+        await Wait(() => images.Resolve("drawing", source) != null);
+        Assert.That(images.ResolveImage("drawing", source).AspectRatio, Is.NaN);
+        Assert.That(images.Resolve("drawing", source)!.MediaType, Is.EqualTo("image/png"));
+        clock.Advance(1);
+        images.ConfigureColor("drawing", "mean", "transparent");
+        Assert.That(images.CompletedColors(), Is.Empty, "A previous registration without pixel data cannot publish a color.");
+        images.Resolve("drawing", source);
+        await Wait(() => images.CompletedColors().GetValueOrDefault("mean") == "#ff0000");
+        Assert.That(images.ResolveImage("drawing", source).AspectRatio, Is.EqualTo(2));
+        Assert.That(registry.Requests, Is.EqualTo(new[] { "image/svg+xml", "image/png" }));
+    }
+
+    [Test] public async Task RefusedSvgReusesItsPngUntilTheDocumentChanges()
+    {
+        var registry = new SvgRegistry { SvgError = UiResourceErrorCode.Failed }; var clock = new Clock(); using var http = new HttpClient();
+        await using var images = new SessionImages(registry, http, clock: clock);
+        var source = SvgSource();
+        await Wait(() => images.Resolve("drawing", source) != null);
+        Assert.That(images.ResolveImage("drawing", source).AspectRatio, Is.EqualTo(2));
+        Assert.That(registry.Requests, Is.EqualTo(new[] { "image/svg+xml", "image/png" }));
+        registry.SvgError = null;
+        var revision = images.Revision;
+        clock.Advance(8);
+        images.Resolve("drawing", source);
+        await Wait(() => images.Revision > revision);
+        Assert.That(registry.Requests.Last(), Is.EqualTo("image/png"));
+
+        revision = images.Revision;
+        clock.Advance(1);
+        var updated = SvgSource("#00ff00");
+        images.Resolve("drawing", updated);
+        await Wait(() => images.Revision > revision);
+        Assert.That(images.ResolveImage("drawing", updated).AspectRatio, Is.NaN);
+        Assert.That(registry.Requests, Is.EqualTo(new[] { "image/svg+xml", "image/png", "image/png", "image/svg+xml" }));
+    }
+
+    [TestCase(UiResourceErrorCode.Unsupported)]
+    [TestCase(UiResourceErrorCode.RateLimited)]
+    [TestCase(UiResourceErrorCode.QuotaExceeded)]
+    public async Task ResourceServiceErrorsDoNotTriggerAnExtraPngUpload(UiResourceErrorCode error)
+    {
+        var registry = new SvgRegistry { SvgError = error }; var clock = new Clock(); using var http = new HttpClient();
+        await using var images = new SessionImages(registry, http, clock: clock);
+        var source = SvgSource();
+        images.Resolve("drawing", source);
+        await Wait(() => images.Revision > 0);
+        Assert.That(registry.Requests, Is.EqualTo(new[] { "image/svg+xml" }));
+        Assert.That(images.NeedsRefresh, Is.False);
+        registry.SvgError = null;
+        clock.Advance(1);
+        await Wait(() => images.Resolve("drawing", source) != null);
+        Assert.That(registry.Requests, Is.EqualTo(new[] { "image/svg+xml", "image/svg+xml" }));
+    }
+
+    private sealed class DelayedRegistration : IUiResourceRegistry
+    {
+        public TaskCompletionSource<string> Accepted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public List<string> Removed = [];
+        public Task<UiResource> RegisterAsync(string name, ReadOnlyMemory<byte> content, string mediaType, CancellationToken cancellationToken = default)
+        {
+            Accepted.SetResult(name);
+            return new TaskCompletionSource<UiResource>().Task.WaitAsync(cancellationToken);
+        }
+        public Task RemoveAsync(string name, CancellationToken cancellationToken = default)
+        {
+            Removed.Add(name);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Test] public async Task ClosingWhileTheHostIsReplyingStillReleasesTheRegisteredName()
+    {
+        var registry = new DelayedRegistration(); using var http = new HttpClient();
+        await using var images = new SessionImages(registry, http);
+        images.Resolve("drawing", SvgSource());
+        var name = await registry.Accepted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await images.DisposeAsync();
+        Assert.That(registry.Removed, Is.EqualTo(new[] { name }));
     }
     [Test] public async Task TransientFailuresBackOffRetainImageAndResetAfterRecovery()
     {

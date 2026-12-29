@@ -57,11 +57,16 @@ public class TemplateOrganizationTests
             """)!;
         await using var session = new ConfigurationSession(ButtonTests.Surface("config"), ButtonSettings.Default with { Flows = JsonSerializer.SerializeToElement(source) });
         JsonElement Flows() => ButtonTests.Nodes(session.BuildTree().Root).Single(n => n.Id == "flows").Properties["value"];
+        bool Disabled(string key) => ButtonTests.Nodes(session.BuildTree().Root).Single(n => n.Id.EndsWith(key))
+            .Properties.TryGetValue("disabled", out var value) && value.GetBoolean();
+        Assert.That((Disabled("moveEventUp"), Disabled("moveEventDown")), Is.EqualTo((true, true)));
         var before = Flows();
         Assert.That(before[0].GetProperty("event").GetProperty("eventName").GetString(), Is.EqualTo("Variable Changed — track_title"));
         session.Dispatch(new UiEvent { NodeId = "eventOrderTarget", Name = "change", Data = JsonSerializer.SerializeToElement("two") });
+        Assert.That((Disabled("moveEventUp"), Disabled("moveEventDown")), Is.EqualTo((false, true)));
         session.Dispatch(new UiEvent { NodeId = ButtonTests.Nodes(session.BuildTree().Root).Single(n => n.Id.EndsWith("moveEventUp")).Id, Name = "activate" });
         var after = Flows();
+        Assert.That((Disabled("moveEventUp"), Disabled("moveEventDown")), Is.EqualTo((true, false)));
         Assert.That(after[0].GetRawText(), Is.EqualTo(before[1].GetRawText()));
         Assert.That(after[1].GetRawText(), Is.EqualTo(before[0].GetRawText()));
         session.Dispatch(new UiEvent { NodeId = ButtonTests.Nodes(session.BuildTree().Root).Single(n => n.Id.EndsWith("moveEventUp")).Id, Name = "activate" });
@@ -69,6 +74,8 @@ public class TemplateOrganizationTests
         session.Dispatch(new UiEvent { NodeId = ButtonTests.Nodes(session.BuildTree().Root).Single(n => n.Id.EndsWith("moveEventDown")).Id, Name = "activate" });
         Assert.That(Flows().GetRawText(), Is.EqualTo(before.GetRawText()));
         Assert.That(ButtonEvents.MoveFlow(before, "deleted", 1).GetRawText(), Is.EqualTo(before.GetRawText()));
+        var duplicate = JsonSerializer.SerializeToElement(new[] { before[0], before[1], before[0] });
+        Assert.That(ButtonEvents.MoveFlow(duplicate, "one", 1), Is.EqualTo(duplicate));
         var updated = JsonNode.Parse(before.GetRawText())!; updated[0]!["event"]!["parameters"]![0]!["value"] = "artist";
         session.Dispatch(new UiEvent { NodeId = "flows", Name = "change", Data = JsonSerializer.SerializeToElement(updated) });
         Assert.That(Flows()[0].GetProperty("event").GetProperty("eventName").GetString(), Is.EqualTo("Variable Changed — artist"));

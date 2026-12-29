@@ -27,6 +27,32 @@ public class SvgTests
     [TestCase("<!DOCTYPE svg [<!ENTITY x SYSTEM 'file:///secret'>]><svg>&x;</svg>")]
     public void ExternalAndExecutableContentIsRejected(string svg) => Assert.Throws<FormatException>(() => SvgTemplate.Parse(svg));
 
+    [TestCase("url(https://example.invalid/paint)")]
+    [TestCase(@"u\rl(#paint)")]
+    public void BoundPaintIsCheckedAfterExpansion(string paint)
+    {
+        Assert.Throws<FormatException>(() => SvgTemplate.Source("<svg><rect fill='{{color}}'/></svg>", _ => paint, 512));
+    }
+
+    [Test] public void TheExpandedAndXmlEscapedDocumentMustFitTheSizeLimit()
+        => Assert.Throws<FormatException>(() => SvgTemplate.Source("<svg><text>{{value}}</text></svg>", _ => new string('&', 7000), 512));
+
+    [TestCase("<svg viewBox='0 0 2 1'><rect width='2' height='1'/></svg>", 512)]
+    [TestCase("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 1'><rect width='2' height='1'/></svg>", 256)]
+    public async Task NonStandardSizeOrMissingNamespaceStillUsesTheLocalRenderer(string xml, int size)
+    {
+        var image = await SvgRasterizer.PrepareAsync(SvgTemplate.Source(xml, s => s, size), 2 * 1024 * 1024, default, preferHost: true);
+        Assert.That(image.MediaType, Is.EqualTo("image/png"));
+        using var bitmap = SKBitmap.Decode(image.Bytes);
+        Assert.That((bitmap.Width, bitmap.Height), Is.EqualTo((size, size / 2)));
+    }
+
+    [Test] public void DirectImageSourcesCannotSkipSvgValidation()
+    {
+        var source = SvgTemplate.Prefix + "512\n<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>";
+        Assert.ThrowsAsync<FormatException>(() => SvgRasterizer.PrepareAsync(source, 2 * 1024 * 1024, default, preferHost: true));
+    }
+
     [Test] public async Task RasterizationPreservesTransparencyAspectAndUpdatesPixels()
     {
         using var http = new HttpClient();

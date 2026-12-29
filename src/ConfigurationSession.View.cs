@@ -82,13 +82,20 @@ public sealed partial class ConfigurationSession
                         Label = ButtonEvents.FlowLabel(flow, index) })).ToArray()), Binding = Bind.To(orderTarget) },
             new UiConfigStack { Key = "eventOrderButtons", Direction = "horizontal", Wrap = true, Children =
             [
-                new UiConfigButton { Key = "moveEventUp", Label = "Move up", Events = [UiEventHandler.On(UiConfigEvents.Activate, () => flows.Value = ButtonEvents.MoveFlow(flows.Value, orderTarget.Value, -1))] },
-                new UiConfigButton { Key = "moveEventDown", Label = "Move down", Events = [UiEventHandler.On(UiConfigEvents.Activate, () => flows.Value = ButtonEvents.MoveFlow(flows.Value, orderTarget.Value, 1))] }
+                MoveEventButton("moveEventUp", "Move up", -1),
+                MoveEventButton("moveEventDown", "Move down", 1)
             ] }
         ] },
         new UiActionsListEditor { Key = "flows", CanRun = true, LiteralOnly = true,
             Binding = Bind.Custom(() => flows.Value, SetFlows) }
     ] };
+
+    private UiConfigButton MoveEventButton(string key, string label, int offset) => new()
+    {
+        Key = key, Label = label,
+        Disabled = UiValue.From(() => ButtonEvents.MovableFlowIndex(flows.Value, orderTarget.Value, offset) < 0),
+        Events = [UiEventHandler.On(UiConfigEvents.Activate, () => flows.Value = ButtonEvents.MoveFlow(flows.Value, orderTarget.Value, offset))]
+    };
 
     private UiTab BuildDrawingTab() => new UiTab { Key = "drawingTab", Label = TextCatalog.Reference("Drawing"), Children =
     [

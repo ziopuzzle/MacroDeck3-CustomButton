@@ -36,12 +36,12 @@
       },
       "MacroDeck.Ui": {
         "type": "Direct",
-        "requested": "[3.0.1, )",
-        "resolved": "3.0.1",
-        "contentHash": "fkYeZZZ7GmM64ncFf5SRFs8+M3PzHq6DuQhQP3wuK3wJdUpH/+uhfn78q2gIywiW6DLWXqzJddJDUalqTLBy7A==",
+        "requested": "[3.1.2, )",
+        "resolved": "3.1.2",
+        "contentHash": "gBZYu6kK/Bq+KysJgwjB3CvmkWI66J/NghljiSZq5uzZ4sy+Hz1/lxTZ4CNo9SIb1FiqPGVqSKu4HAqk0DfJEg==",
         "dependencies": {
-          "MacroDeck.Localization": "3.0.1",
-          "MacroDeck.Ui.Model": "3.0.1"
+          "MacroDeck.Localization": "3.1.2",
+          "MacroDeck.Ui.Model": "3.1.2"
         }
       },
       "Avalonia": {
@@ -150,13 +150,13 @@
       },
       "MacroDeck.Localization": {
         "type": "Transitive",
-        "resolved": "3.0.1",
-        "contentHash": "Eo1zMZRm7I+uC0bFZDPPGzVplKwlrvP18+HrOp+WFqIxJFeUAmoUWBl8HCjtTvjkk8Z89mYtoSGLwuVk4GvgkA=="
+        "resolved": "3.1.2",
+        "contentHash": "dEJv+Coow/xuOznxi4ToVfAX9iWDO1JosWxye0wxspeuDJQEN5gZlWhbLMeA6tL5P6o/2ePBeon+goTQeojNsA=="
       },
       "MacroDeck.Ui.Model": {
         "type": "Transitive",
-        "resolved": "3.0.1",
-        "contentHash": "5CU5g0IHMhw98F+Zu7PZuOA5vD/L9vUWeGyDRlSTG5n8zMpFKL2KyEcpikgAh1NVQytHFMQ9bpRxMnH1DO0JOQ=="
+        "resolved": "3.1.2",
+        "contentHash": "XPM8K1VwXKA+6o3Zrj/ekZXczabJT1AlzfRabZ+7NUVDvkDkycdaz35oLycABV/9e+KwWxqroc8Tiplfo3DnGw=="
       },
       "MicroCom.Runtime": {
         "type": "Transitive",

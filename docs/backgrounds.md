@@ -1,4 +1,4 @@
-# Widget backgrounds (0.25.0)
+# Widget backgrounds
 
 With no background on the XML root, the widget uses `#1a1a1a`.
 An explicit root background replaces this default; an active conditional style that sets
@@ -10,10 +10,11 @@ the root background also replaces it. No opaque default is painted behind that b
 </stack>
 ```
 
-`#00000000` is another spelling for a fully transparent color. Text and images retain their
-own opacity. To fade the content as well, use the root's `opacity` attribute.
-RGBA colors such as `#ff000080` show a translucent tint over the client's underlying surface.
-This controls the widget's drawing, not the Macro Deck window or deck background itself.
+`#00000000` is another spelling for a fully transparent color. RGBA colors such as
+`#ff000080` add a translucent tint over the client's underlying surface. Stacks, repeats
+and scroll containers apply this tint directly to the background. Child text, images and
+controls keep their own opacity. To fade the content as well, use the root's `opacity`
+attribute. These settings affect only the widget.
 
 Both `stack` and `layer` accept `background`. A root image or text can be wrapped in a
 transparent stack/layer when the whole widget should have no default fill.

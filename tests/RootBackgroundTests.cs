@@ -54,7 +54,7 @@ public class RootBackgroundTests
         Assert.That(session.BuildTree().Root.Properties["background"].GetString(), Is.EqualTo("#1a1a1a"));
         hub.Update("demo", DataHub.ParseValues("{\"custom\":1}")); session.Refresh();
         Assert.That(session.BuildTree().Root.Properties["background"].GetString(), Is.EqualTo("transparent"));
-        Assert.That(ButtonTests.Nodes(session.BuildTree().Root).Any(n => n.Properties.TryGetValue("opacity", out var o) && Math.Abs(o.GetDouble() - 128 / 255d) < .001), Is.True);
+        Assert.That(session.BuildTree().Root.Children.Single().Properties["background"].GetString(), Is.EqualTo("#ff000080"));
         hub.Update("demo", DataHub.ParseValues("{\"color\":\"transparent\"}")); session.Refresh();
         Assert.That(ButtonTests.Nodes(session.BuildTree().Root).Where(n => n.Properties.ContainsKey("background")).All(n => n.Properties["background"].GetString() == "transparent"), Is.True);
         hub.Update("demo", DataHub.ParseValues("{\"custom\":0}")); session.Refresh();
@@ -65,7 +65,10 @@ public class RootBackgroundTests
         await using var session = new ButtonSession(ButtonTests.Surface(), new("demo", "<stack id='panel' background='transparent' borderStyle='static' borderColor='#ffffff'><text id='label'>Visible</text></stack>", "{}"), null);
         var nodes = ButtonTests.Nodes(session.BuildTree().Root).ToArray();
         Assert.That(nodes.Where(n => n.Properties.ContainsKey("background")).All(n => n.Properties["background"].GetString() == "transparent"), Is.True);
-        Assert.That(nodes.Any(n => n.Properties.ContainsKey("strokeColor")), Is.True);
+        var panel = nodes.Single(n => n.Id.EndsWith(".panel"));
+        Assert.That(panel.Type, Is.EqualTo("ui.button"));
+        Assert.That(panel.Properties["borderStyle"].GetString(), Is.EqualTo("static"));
+        Assert.That(panel.Properties["borderColor"].GetString(), Is.EqualTo("#ffffff"));
     }
     [Test] public async Task LayerPaintsItsOwnTranslucentBackground()
     {

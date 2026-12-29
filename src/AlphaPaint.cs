@@ -57,19 +57,7 @@ public static class AlphaPaint
             return Fade(element, A("color"));
         }
         if (element is UiDynamicText or UiChart or UiClockDial or UiSlider or UiDial or UiToggle or UiSegmented or UiIcon) return Fade(element, A("color"));
-        if (element is UiStack stack && A("background") != 1)
-        {
-            if (A("background") == 0) return stack with { Background = default };
-            // Layer children are absolute, so an empty background collapses in an auto-sized
-            // row. Keep one relative modifier in normal flow, with an invisible, noninteractive
-            // sizing copy. The foreground retains its own alpha and is painted only once.
-            var background = stack with { Key = "background", MainSize = default, Fill = true,
-                Children = stack.Children.Select(c => Fade(MeasurementCopy(c), 0)).ToArray() };
-            return new UiLayer { Key = stack.Key, MainSize = stack.MainSize, Fill = stack.Fill, Children = [
-                Fade(background, A("background")),
-                stack with { Key = "content", MainSize = default, Fill = true, Background = default }] };
-        }
-        if (element is UiButton button && (A("background") != 1 || A("borderColor") != 1))
+        if (element is UiButton button && A("borderColor") != 1)
         {
             var content = new UiStack { Key = "content", Fill = button.Fill, MainSize = button.MainSize,
                 Direction = button.Direction, Align = button.Align, Justify = button.Justify, Padding = button.Padding, Gap = button.Gap, Children = button.Children };
@@ -80,16 +68,6 @@ public static class AlphaPaint
                 Fade(new UiShape { Key = "border", Fill = true, Shape = "rounded-rectangle", CornerRadius = .06, StrokeColor = button.BorderColor, StrokeWidth = .015 }, A("borderColor"))] });
         }
         return element;
-    }
-    private static UiElement MeasurementCopy(UiElement element)
-    {
-        var copy = element switch
-        {
-            UiModifier modifier => modifier with { Child = MeasurementCopy(modifier.Child) },
-            UiComponentContainer container => container with { Children = container.Children.Select(MeasurementCopy).ToArray() },
-            _ => element
-        };
-        return copy with { Key = "measure-" + element.Key, Events = [] };
     }
 }
 

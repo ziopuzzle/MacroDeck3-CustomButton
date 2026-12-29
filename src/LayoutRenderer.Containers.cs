@@ -74,16 +74,14 @@ public sealed partial class LayoutRenderer
         private UiElement BuildBorderedStack()
         {
             var border = Choice("borderStyle", "static");
-            if (border == "none") return new UiStack { Key = key, Children = children, Fill = fill, MainSize = mainSize,
-                Direction = Choice("direction", "vertical"), Justify = Choice("justify", "start"), Align = Choice("align", "stretch"), Gap = Length("gap", 0), Padding = Length("padding", 0),
-                Background = attributes.ContainsKey("background") ? UiValue.Of(Color("background", "#1a1a1a")) : default };
+            if (border == "none") return BuildStack();
             var borderColor = Color("borderColor", "#54dfcc");
-            if (border != "static" && colors["borderColor"].Alpha < 255)
+            var translucentBorder = colors["borderColor"].Alpha < 255;
+            if (border != "static" && translucentBorder)
                 throw AttributeError("borderColor", "Use an opaque borderColor for animated borders.");
-            // Animated rings are painted by the native button. Give it the face
-            // color directly so AlphaPaint keeps the ring and children together.
-            var background = border == "static" ? Color("background", "#1a1a1a")
-                : ResolveColor("background", "#1a1a1a").ButtonBackground;
+            // Only a translucent static outline needs the separate RGB shape layers in AlphaPaint.
+            var background = translucentBorder ? Color("background", "#1a1a1a")
+                : ResolveColor("background", "#1a1a1a").Background;
             return new UiButton { Key = key, Children = children, Fill = fill, MainSize = mainSize,
                 Direction = Choice("direction", "vertical"), Justify = Choice("justify", "start"),
                 Align = Choice("align", "stretch"), Gap = Length("gap", 0), Padding = Length("padding", 0),
@@ -92,9 +90,12 @@ public sealed partial class LayoutRenderer
                 Corner = node.Parent == null ? UiValue.Of("tile") : default };
         }
 
+        private UiValue<string> ContainerBackground() => attributes.ContainsKey("background")
+            ? UiValue.Of(ResolveColor("background", "#1a1a1a").Background) : default;
+
         private UiElement BuildScroll()
         {
-            var scroll = new UiList { Key = key, Fill = fill, MainSize = mainSize, Children = children, Direction = Choice("direction", "vertical"), Gap = Length("gap", 0), Padding = Length("padding", 0), Background = !attributes.ContainsKey("background") ? default : UiValue.Of(Color("background", "#1a1a1a")) };
+            var scroll = new UiList { Key = key, Fill = fill, MainSize = mainSize, Children = children, Direction = Choice("direction", "vertical"), Gap = Length("gap", 0), Padding = Length("padding", 0), Background = ContainerBackground() };
             if (!attributes.ContainsKey("anchor") && followAnchor == null) return scroll;
             if (Choice("direction", "vertical") != "vertical") throw new FormatException("Scroll anchor is supported only in the vertical direction.");
             // Keep version and fallback stable while toggling the anchor and changing rows.
@@ -108,7 +109,7 @@ public sealed partial class LayoutRenderer
             return new UiStack { Key = key, Children = children, Fill = fill, MainSize = mainSize,
             Direction = Choice("direction", "vertical"), Justify = Choice("justify", "start"),
             Align = Choice("align", "stretch"), Gap = Length("gap", 0), Padding = Length("padding", 0),
-            Background = !attributes.ContainsKey("background") ? default : UiValue.Of(Color("background", "#1a1a1a")) };
+            Background = ContainerBackground() };
         }
 
         private UiElement BuildLayer()

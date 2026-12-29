@@ -53,7 +53,7 @@ public sealed partial class LayoutRenderer
             var colorKey = (string?)node.Attribute("averageColorKey") ?? "";
             if (colorKey.Length > 0 && (source.Trim().StartsWith("icon-pack:", StringComparison.OrdinalIgnoreCase)
                 || source.Trim().StartsWith("/api/icons/", StringComparison.Ordinal)))
-                throw new FormatException("Average color is not available for Icon Pack resources in SDK beta.17.");
+                throw new FormatException("Average color is not available for Icon Pack resources.");
             owner.ConfigureImageColor?.Invoke(key, colorKey, (string?)node.Attribute("averageColorFallback") ?? "transparent");
             var resource = context.Images?.Invoke(key, source);
             var containerFrame = Choice("frame", "square") == "container";

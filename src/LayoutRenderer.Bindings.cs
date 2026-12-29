@@ -9,6 +9,7 @@ public sealed partial class LayoutRenderer
 
     public static string Expand(string text, IReadOnlyDictionary<string, JsonElement> values)
     {
+        if (!text.Contains("{{", StringComparison.Ordinal)) return text;
         var output = new System.Text.StringBuilder();
         for (int position = 0; position < text.Length;)
         {
