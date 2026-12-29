@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.49.2 — segmented controls by ID
+
+- **Value changed** now includes `segmentId` and `previousSegmentId` for segmented controls. The existing `value` and `previousValue` fields still report zero-based indices.
+- Set `valueMode="id"` to select a choice by ID and write that ID to the channel. The default remains `index`. Each choice uses its XML `id` unless you give it a `segmentId`, so different controls can share names such as `auto` and `off`.
+- The block editor offers a selection format, a choice menu for read-only values and an optional **Segment ID** field. It flags duplicate choices within the same control.
+
 ## 0.49.1 — Macro Deck 3.1.2 SDK and rendering improvements
 
 - **Requires Macro Deck 3.1.2 or later.** Updated the SDK, UI libraries and packaging CLI to 3.1.2.

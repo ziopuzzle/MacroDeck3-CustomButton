@@ -41,7 +41,9 @@ public static class ButtonEvents
     }).Concat(ControlNames.Select(p => new EventDefinition
     {
         Id = ControlEventId(p.Key), Name = TextCatalog.Reference(p.Value),
-        Description = TextCatalog.Reference("Select an interactive component by its XML id. Slider and dial values use min-max; toggles report 0/1; segmented controls report a zero-based index."),
+        Description = TextCatalog.Reference(p.Key == "change"
+            ? "Sliders and dials use their configured range. Toggles report 0 or 1. Segmented controls report zero-based indices in value and previousValue, and choice IDs in segmentId and previousSegmentId."
+            : "Select an interactive component by its XML id."),
         ConfigurationParameters = [ActionParameter.WidgetTarget("widgetId", new WidgetTargetOptions { Label = TextCatalog.Reference("Target widget"), Required = true, AllowSelf = true }),
             ActionParameter.Text("elementId", label: TextCatalog.Reference("Element ID (XML id)"), required: true)],
         PayloadParameters = new[] { ActionParameter.Text("widgetId", label: TextCatalog.Reference("Target widget ID"), required: true),
@@ -62,7 +64,11 @@ public static class ButtonEvents
                     ActionParameter.Number("levelX", label: TextCatalog.Reference("X level (0–1)"), required: true),
                     ActionParameter.Number("levelY", label: TextCatalog.Reference("Y level (0–1)"), required: true),
                     ActionParameter.Text("keyX", label: TextCatalog.Reference("X data key"), required: true),
-                    ActionParameter.Text("keyY", label: TextCatalog.Reference("Y data key"), required: true) } : []).Concat(new[] {
+                    ActionParameter.Text("keyY", label: TextCatalog.Reference("Y data key"), required: true) } : [])
+            .Concat(p.Key == "change" ? new[] {
+                    ActionParameter.Text("segmentId", label: TextCatalog.Reference("Selected segment ID")),
+                    ActionParameter.Text("previousSegmentId", label: TextCatalog.Reference("Previous segment ID")) } : [])
+            .Concat(new[] {
                     ActionParameter.Text("repeatId", label: TextCatalog.Reference("Repeat element ID")),
                     ActionParameter.Text("itemKey", label: TextCatalog.Reference("Repeated item key")),
                     ActionParameter.Number("itemIndex", label: TextCatalog.Reference("Repeated item index (zero-based)")),

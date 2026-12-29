@@ -26,10 +26,18 @@ public sealed partial class ButtonSession
             });
         if (input.DataKey != null && input.Value is { } value)
         {
-            var previous = hub?.UpdateValue(settings.Channel, input.DataKey, input.BooleanValue is { } on ? JsonSerializer.SerializeToElement(on) : JsonSerializer.SerializeToElement(value));
+            var stored = input switch
+            {
+                { Segments.ById: true } => JsonSerializer.SerializeToElement(input.SegmentId),
+                { BooleanValue: { } on } => JsonSerializer.SerializeToElement(on),
+                _ => JsonSerializer.SerializeToElement(value)
+            };
+            var previous = hub?.UpdateValue(settings.Channel, input.DataKey, stored);
             if (previous is { } raw)
             {
-                if (input.BooleanValue != null && (raw.ToString() == "1" || bool.TryParse(raw.ToString(), out _)))
+                if (input.Segments is { } choices)
+                    input = input with { PreviousValue = choices.IndexOf(raw) ?? -1 };
+                else if (input.BooleanValue != null && (raw.ToString() == "1" || bool.TryParse(raw.ToString(), out _)))
                     input = input with { PreviousValue = raw.ToString() == "1" || bool.Parse(raw.ToString()) ? 1 : 0 };
                 else if (double.TryParse(raw.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) && double.IsFinite(number))
                     input = input with { PreviousValue = number };

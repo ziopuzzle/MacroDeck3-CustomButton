@@ -67,7 +67,7 @@ public sealed partial class LayoutRenderer
                         case "radius" when component.Name == "sector":
                             ComponentRenderer.ParseLength(name, raw, 0, 1);
                             break;
-                        case "clip" or "direction" or "justify" or "align" or "coordinates" or "fit" or "frame" or "corner":
+                        case "clip" or "direction" or "justify" or "align" or "coordinates" or "fit" or "frame" or "corner" or "valueMode":
                             ComponentRenderer.ParseChoice(component.Name.LocalName, name, raw);
                             break;
                     }

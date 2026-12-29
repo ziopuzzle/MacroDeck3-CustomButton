@@ -48,6 +48,41 @@ public class RendererBehaviorTests
         Assert.That(inputs, Has.Count.EqualTo(1));
         Assert.That(inputs[0].ElementId, Is.EqualTo("choices"));
         Assert.That(inputs[0].Value, Is.EqualTo(1));
+        Assert.That(inputs[0].SegmentId, Is.EqualTo("visible"));
+        Assert.That(inputs[0].PreviousSegmentId, Is.EqualTo("hidden"));
+    }
+
+    [TestCase("valueMode='id' value='right'", 1, 0)]
+    [TestCase("valueMode='id' value='{{choice}}'", 1, 0)]
+    [TestCase("valueMode='id' key='choice'", 1, 0)]
+    [TestCase("valueMode='index' value='1'", 1, 1)]
+    [TestCase("value='1'", 1, 1)]
+    public void SegmentedSelectionFollowsIdOrPositionWhenReordered(string attributes, int before, int after)
+    {
+        var doc = new LayoutDocument($"<segmented id='s' {attributes}><text id='left'>L</text><text id='right'>R</text></segmented>");
+        var data = DataHub.ParseValues("""{"choice":"right"}""");
+        int Selected()
+        {
+            var view = new UiView(ButtonTests.Surface(), new LayoutRenderer(doc.Serialize()).Render(data));
+            return view.Tree.Root.Properties["selected"].GetInt32();
+        }
+        Assert.That(Selected(), Is.EqualTo(before));
+        doc.Reorder("right", -1);
+        Assert.That(Selected(), Is.EqualTo(after));
+    }
+
+    [TestCase("<text id='single' segmentId='auto'/>", "single", "segmentId")]
+    [TestCase("<segmented id='s'><style when='true' segmentId='a'/><text id='one'/></segmented>", "s", "segmentId")]
+    [TestCase("<segmented id='s'><stack id='choice'><text id='inner' segmentId='a'/></stack></segmented>", "inner", "segmentId")]
+    [TestCase("<segmented id='s'><text id='one' segmentId='{{item}}'/></segmented>", "one", "segmentId")]
+    [TestCase("<segmented id='s'><text id='one' segmentId='a'/><text id='two' segmentId='a'/></segmented>", "two", "segmentId")]
+    [TestCase("<segmented id='s'><text id='one' visible='false'/><text id='two' segmentId='one'/></segmented>", "two", "segmentId")]
+    [TestCase("<segmented id='s'><text id='one' segmentId='two'/><text id='two'/></segmented>", "two", "id")]
+    public void InvalidSegmentIdsAreReportedOnTheOffendingField(string xml, string id, string field)
+    {
+        var error = Assert.Throws<FormatException>(() => new LayoutRenderer(xml))!;
+        Assert.That(error.Data["LayoutId"], Is.EqualTo(id));
+        Assert.That(error.Data["LayoutField"], Is.EqualTo(field));
     }
 
     [Test]

@@ -30,6 +30,7 @@ public class DraftRenderingTests
     [TestCase("text-field", "size")]
     [TestCase("toggle", "color")]
     [TestCase("segmented", "color", "", "<text id='choice'>A</text>")]
+    [TestCase("segmented", "valueMode", "", "<text id='choice'>A</text>")]
     [TestCase("rect", "width")]
     [TestCase("circle", "x")]
     [TestCase("capsule", "y")]

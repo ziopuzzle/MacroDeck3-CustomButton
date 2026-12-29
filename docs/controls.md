@@ -39,7 +39,7 @@ Enable `interactive="true"` on a `stack` or `layer`. Its entire allocated rectan
 | Button touch start | `element-press-start` | Same |
 | Button touch end | `element-press-end` | Same |
 | Value changing | `element-adjust` | `widgetId`, `elementId`, `value`, `previousValue`, `level`, `key` |
-| Value changed | `element-change` | Same |
+| Value changed | `element-change` | Same fields as Value changing. [Segmented controls](#selecting-segments-by-id) also report `segmentId` and `previousSegmentId`. |
 
 Choose the target widget and element ID in the event's configuration filters. The host's standard event-condition mechanism performs matching. `interactive` defaults to false and supports `style` conditions. Invisible or noninteractive elements cannot publish. A disabled child can allow its interactive ancestor to receive the gesture; disabling is not a pointer-blocking overlay.
 
@@ -90,9 +90,32 @@ The BASIC Dial, Toggle and Segmented templates provide working starting points. 
 
 - **Dial:** numeric data in `min..max` (defaults 0..100), optional `step`, and start/end angles in degrees (zero up, clockwise positive). Events are Value changing and Value changed, with the scaled value and normalized level, as on a slider.
 - **Toggle:** reads `true`/`false` or 0/1, and writes a JSON boolean to its data key. Value changed reports numeric `value` and `level` as 0 or 1 to preserve the existing event contract. Use the shared data key when a boolean is needed.
-- **Segmented:** each direct child is one choice. Choice content is centered vertically and horizontally by default; direct text children default to centered text alignment. Explicit text alignment and layouts inside child stacks remain configurable. The data key and Value changed event use its zero-based index. Missing or out-of-range values show no selection. A hidden child keeps an empty slot so other indices remain stable. Child components are display-only; their interaction handlers are suppressed. Give the control an explicit height with `mainSize` when placing it in a vertical stack.
+- **Segmented** treats each direct child as one choice and centers its content by default. Use `mainSize` to set the height in a vertical stack. Children only provide the visuals. A hidden child keeps its slot, so hiding it preserves all indices. By default, `key` and `value` use zero-based indices (`valueMode="index"`). Missing or out-of-range values show no selection.
 
 Choose the component under Input target in Actions, then add its event. Toggle and Segmented support changed events only. Color alpha and component opacity fade the entire control, including its native track and any segment contents.
+
+### Selecting segments by ID
+
+Since 0.49.2, **Value changed** reports the selected and previous IDs even in index mode. In the example above, switching from Manual to Auto sends `elementId="mode"`, `segmentId="automatic"`, `previousSegmentId="manual"`, `value=1` and `previousValue=0`. Use the control's `elementId` as the event target and `segmentId` to branch on the selected choice. With no previous match, `previousSegmentId` is an empty string.
+
+Set **Selection format** to `id` to keep the selection on the same choice when you reorder it. Each choice uses its direct child's XML `id` by default. Set **Segment ID** on that child to give it a name scoped to the control. Here both controls use `off` and `auto` with independent channel keys.
+
+```xml
+<stack id="settings">
+  <segmented id="fan" key="fanMode" valueMode="id" interactive="true" mainSize="40%">
+    <text id="fanOff" segmentId="off">Off</text>
+    <text id="fanAuto" segmentId="auto">Auto</text>
+  </segmented>
+  <segmented id="lights" key="lightMode" valueMode="id" interactive="true" mainSize="40%">
+    <text id="lightOff" segmentId="off">Off</text>
+    <text id="lightAuto" segmentId="auto">Auto</text>
+  </segmented>
+</stack>
+```
+
+- Start with `{"fanMode":"auto","lightMode":"off"}` in **Initial data JSON**. To select Auto from an action, use **Set display value** with target `lightMode` and text `auto`. A tap writes a string to the channel. The event's `value` and `previousValue` remain numeric in both modes.
+- For a read-only control, omit `key` and `interactive` and use `valueMode="id" value="auto"` or `valueMode="id" value="{{preferredMode}}"`. A missing or unknown ID leaves the selection empty. When switching an existing layout to ID mode, update its numeric initial data, live values and actions to use strings.
+- XML `id` values must be unique across the layout. Effective segment IDs are case-sensitive and unique within one control, including hidden choices and XML ID fallbacks. Use a literal `segmentId` starting with an ASCII letter, followed by letters, digits, underscores or hyphens, up to 32 characters in total. Put it directly on the choice, outside conditional styles.
 
 ## Text input
 

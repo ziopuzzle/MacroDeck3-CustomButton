@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MacroDeck.Plugin.Testing.Fakes;
+using MacroDeck.Sdk.Actions;
 using MacroDeck.Ui.Model.Events;
 using MacroDeck.Ui.Model.Nodes;
 using NUnit.Framework;
@@ -24,6 +25,11 @@ public class ControlInputTests
         var events = setup.Context.Events.Published.Where(e => e.EventId == "element-change").ToArray();
         Assert.That(events[0].Parameters!.Value.GetProperty("previousValue").GetDouble(), Is.EqualTo(before));
         Assert.That(events[1].Parameters!.Value.GetProperty("previousValue").GetDouble(), Is.EqualTo(after));
+        if (type == "segmented")
+        {
+            Assert.That(events[0].Parameters!.Value.GetProperty("previousSegmentId").GetString(), Is.EqualTo("b"));
+            Assert.That(events[1].Parameters!.Value.GetProperty("previousSegmentId").GetString(), Is.EqualTo("a"));
+        }
     }
 
     [Test] public async Task TrackpadRestoresActiveContactAfterSessionReplacement()
@@ -149,12 +155,12 @@ public class ControlInputTests
           <text id="reading">{{gain}}</text>
         </stack>
         """;
-    private static async Task<(CustomButtonIntegration Integration, FakeIntegrationContext Context, ButtonSession Session)> Open(string layout = Layout, string kind = "widget", bool ghost = false, bool sample = false)
+    private static async Task<(CustomButtonIntegration Integration, FakeIntegrationContext Context, ButtonSession Session)> Open(string layout = Layout, string kind = "widget", bool ghost = false, bool sample = false, string initialValues = "{\"gain\":0}")
     {
         var integration = new CustomButtonIntegration(); var context = new FakeIntegrationContext(); await integration.InitializeAsync(context);
         var surface = ButtonTests.Surface(kind, sample: sample);
         var attributes = new Dictionary<string, JsonElement>(surface.Attributes)
-        { ["ghost"] = JsonSerializer.SerializeToElement(ghost), ["data"] = JsonSerializer.SerializeToElement(new { channel = "demo", layout, initialValues = "{\"gain\":0}" }) };
+        { ["ghost"] = JsonSerializer.SerializeToElement(ghost), ["data"] = JsonSerializer.SerializeToElement(new { channel = "demo", layout, initialValues }) };
         var session = (ButtonSession)(await integration.CreateSessionAsync(new() { Surface = surface with { Attributes = attributes }, UiModelVersion = 1 }, default))!;
         return (integration, context, session);
     }
@@ -176,6 +182,140 @@ public class ControlInputTests
         Assert.That(published.GetProperty("value").GetDouble(), Is.EqualTo(expected));
         Assert.That(published.GetProperty("previousValue").GetDouble(), Is.EqualTo(0));
         Assert.That(published.GetProperty("elementId").GetString(), Is.EqualTo("control"));
+        if (type == "segmented")
+        {
+            Assert.That(published.GetProperty("segmentId").GetString(), Is.EqualTo("b"));
+            Assert.That(published.GetProperty("previousSegmentId").GetString(), Is.EqualTo("a"));
+        }
+        else
+        {
+            Assert.That(published.TryGetProperty("segmentId", out _), Is.False);
+            Assert.That(published.TryGetProperty("previousSegmentId", out _), Is.False);
+        }
+    }
+
+    [Test] public async Task SegmentedIdModeReadsAndWritesChildIdsWhilePublishingNumericIndices()
+    {
+        const string xml = """
+            <segmented id="mode" key="selection" valueMode="id" interactive="true">
+              <text id="manual">Manual</text>
+              <style when="gain == 1" color="#ffffff"/>
+              <stack id="Auto"><text id="caption">Automatic</text></stack>
+              <text id="other">Other</text>
+            </segmented>
+            """;
+        var setup = await Open(xml, initialValues: """{"selection":"other","gain":1}""");
+        await using var session = setup.Session;
+        UiNode Control() => ButtonTests.Nodes(session.BuildTree().Root).Single(n => n.Type == "ui.segmented");
+        var node = Control();
+        Assert.That(node.Properties["selected"].GetInt32(), Is.EqualTo(2));
+        void Choose(int index) => session.Dispatch(new() { NodeId = node.Id, Name = "change", Data = JsonSerializer.SerializeToElement(index) });
+        Choose(1);
+        Assert.That(setup.Integration.Hub.Read("demo")["selection"].GetString(), Is.EqualTo("Auto"));
+        Assert.That(Control().Properties["selected"].GetInt32(), Is.EqualTo(1));
+        var first = setup.Context.Events.Published.Single(e => e.EventId == "element-change").Parameters!.Value;
+        Assert.That(first.GetProperty("elementId").GetString(), Is.EqualTo("mode"));
+        Assert.That(first.GetProperty("key").GetString(), Is.EqualTo("selection"));
+        Assert.That(first.GetProperty("value").GetDouble(), Is.EqualTo(1));
+        Assert.That(first.GetProperty("previousValue").GetDouble(), Is.EqualTo(2));
+        Assert.That(first.GetProperty("level").GetDouble(), Is.EqualTo(.5));
+        Assert.That(first.GetProperty("segmentId").GetString(), Is.EqualTo("Auto"));
+        Assert.That(first.GetProperty("previousSegmentId").GetString(), Is.EqualTo("other"));
+
+        var setValue = new UpdateValueAction(setup.Integration.Hub).CreateExecutor();
+        var result = await setValue.ExecuteAsync(new()
+        {
+            OwnerWidgetId = "owner",
+            Parameters = new Dictionary<string, object> { ["channel"] = "demo", ["key"] = "selection", ["valueType"] = "text", ["value"] = "manual" }
+        });
+        Assert.That(result.Status, Is.EqualTo(ActionResultStatus.Succeeded));
+        // The tap can arrive before the next refresh has drawn the action's update.
+        Choose(2);
+        var second = setup.Context.Events.Published.Last(e => e.EventId == "element-change").Parameters!.Value;
+        Assert.That(second.GetProperty("previousValue").GetDouble(), Is.Zero);
+        Assert.That(second.GetProperty("previousSegmentId").GetString(), Is.EqualTo("manual"));
+        Assert.That(second.GetProperty("segmentId").GetString(), Is.EqualTo("other"));
+        Assert.That(setup.Integration.Hub.Read("demo")["selection"].GetString(), Is.EqualTo("other"));
+    }
+
+    [Test] public async Task TwoControlsCanReuseSegmentIdsWithIndependentEventTargetsAndStorage()
+    {
+        const string xml = """
+            <stack id="panel">
+              <segmented id="fan" key="fanMode" valueMode="id" interactive="true">
+                <text id="fanOff" segmentId="off">Off</text>
+                <text id="fanAuto" segmentId="auto">Auto</text>
+              </segmented>
+              <segmented id="lights" key="lightMode" interactive="true">
+                <text id="lightAuto" segmentId="auto">Auto</text>
+                <text id="lightOff" segmentId="off">Off</text>
+              </segmented>
+            </stack>
+            """;
+        var setup = await Open(xml, initialValues: """{"fanMode":"off","lightMode":1}""");
+        await using var session = setup.Session;
+        void Choose(string control, int index) => session.Dispatch(new()
+            { NodeId = Find(session, control).Id, Name = "change", Data = JsonSerializer.SerializeToElement(index) });
+        Choose("fan", 1);
+        Choose("lights", 0);
+        var events = setup.Context.Events.Published.Where(e => e.EventId == "element-change").Select(e => e.Parameters!.Value).ToArray();
+        Assert.That(events.Select(e => e.GetProperty("elementId").GetString()), Is.EqualTo(new[] { "fan", "lights" }));
+        Assert.That(events.Select(e => e.GetProperty("value").GetDouble()), Is.EqualTo(new[] { 1d, 0d }));
+        Assert.That(events.Select(e => e.GetProperty("segmentId").GetString()), Is.EqualTo(new[] { "auto", "auto" }));
+        Assert.That(events.Select(e => e.GetProperty("previousSegmentId").GetString()), Is.EqualTo(new[] { "off", "off" }));
+        var data = setup.Integration.Hub.Read("demo");
+        Assert.That(data["fanMode"].GetString(), Is.EqualTo("auto"));
+        Assert.That(data["lightMode"].GetInt32(), Is.Zero);
+        Assert.That(Find(session, "fan").Properties["selected"].GetInt32(), Is.EqualTo(1));
+        Assert.That(Find(session, "lights").Properties["selected"].GetInt32(), Is.Zero);
+
+        setup.Integration.Hub.Update("demo", DataHub.ParseValues("""{"fanMode":"off"}"""));
+        session.Refresh();
+        Assert.That(Find(session, "fan").Properties["selected"].GetInt32(), Is.Zero);
+        Assert.That(setup.Context.Events.Published.Count(e => e.EventId == "element-change"), Is.EqualTo(2));
+    }
+
+    [TestCase("{}", "auto")]
+    [TestCase("{\"mode\":\"AUTO\"}", "auto")]
+    [TestCase("{\"mode\":0}", "auto")]
+    [TestCase("{\"mode\":true}", "True")]
+    public async Task UnmatchedSegmentIdHasNoSelectionAndCanBeReplaced(string initial, string id)
+    {
+        var xml = $"<segmented id='switcher' key='mode' valueMode='id' interactive='true'><text id='{id}'>Auto</text></segmented>";
+        var setup = await Open(xml, initialValues: initial);
+        await using var session = setup.Session;
+        var node = Find(session, "switcher");
+        Assert.That(node.Properties["selected"].GetInt32(), Is.EqualTo(-1));
+        session.Dispatch(new() { NodeId = node.Id, Name = "change", Data = JsonSerializer.SerializeToElement(0) });
+        var payload = setup.Context.Events.Published.Single(e => e.EventId == "element-change").Parameters!.Value;
+        Assert.That(payload.GetProperty("previousValue").GetDouble(), Is.EqualTo(-1));
+        Assert.That(payload.GetProperty("previousSegmentId").GetString(), Is.Empty);
+        Assert.That(payload.GetProperty("segmentId").GetString(), Is.EqualTo(id));
+        Assert.That(payload.GetProperty("level").GetDouble(), Is.Zero);
+        Assert.That(setup.Integration.Hub.Read("demo")["mode"].GetString(), Is.EqualTo(id));
+    }
+
+    [Test] public async Task RepeatedSegmentedUsesTemplateIdsAndSeparateItemKeys()
+    {
+        const string xml = """
+            <repeat id="rows" items="items" itemKey="id">
+              <segmented id="mode" valueMode="id" key="mode_{{itemKey}}" interactive="true">
+                <text id="manual" visible="false">Manual</text>
+                <text id="autoLabel" segmentId="automatic">Automatic</text>
+              </segmented>
+            </repeat>
+            """;
+        var setup = await Open(xml, initialValues: """{"items":[{"id":"a"},{"id":"b"}],"mode_b":"manual"}""");
+        await using var session = setup.Session;
+        var node = ButtonTests.Nodes(session.BuildTree().Root).Last(n => n.Type == "ui.segmented");
+        session.Dispatch(new() { NodeId = node.Id, Name = "change", Data = JsonSerializer.SerializeToElement(1) });
+        var payload = setup.Context.Events.Published.Single(e => e.EventId == "element-change").Parameters!.Value;
+        Assert.That(payload.GetProperty("elementId").GetString(), Is.EqualTo("mode"));
+        Assert.That(payload.GetProperty("itemKey").GetString(), Is.EqualTo("b"));
+        Assert.That(payload.GetProperty("key").GetString(), Is.EqualTo("mode_b"));
+        Assert.That(payload.GetProperty("segmentId").GetString(), Is.EqualTo("automatic"));
+        Assert.That(payload.GetProperty("previousSegmentId").GetString(), Is.EqualTo("manual"));
+        Assert.That(setup.Integration.Hub.Read("demo")["mode_b"].GetString(), Is.EqualTo("automatic"));
     }
 
     [TestCase("toggle", "1")][TestCase("toggle", "\"true\"")]

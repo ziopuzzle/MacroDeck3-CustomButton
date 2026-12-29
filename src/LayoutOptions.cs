@@ -10,6 +10,7 @@ public static class LayoutOptions
     public static string[] Choices(string component, string attribute) => attribute switch
     {
         "name" when component == "icon" => IconNames,
+        "valueMode" when component == "segmented" => ["index", "id"],
         "format" when component == "dynamic-text" => MacroDeck.Ui.Components.UiTimeFormats.WellKnown.ToArray(),
         "clip" => ["none", "bounds", "circle", "capsule"],
         "coordinates" => ["widget", "local"],

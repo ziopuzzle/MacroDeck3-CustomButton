@@ -30,6 +30,8 @@ public sealed partial class EditorWindow
         if (type == "repeat") properties.Children.Add(new TextBlock { Text = "Repeat creates read-only local variables: item = current value (item.title for object fields), index = zero-based position, itemKey = stable key. These names shadow Channel data inside this Repeat only. Change the aliases below to avoid collisions; Channel data is not overwritten.", TextWrapping = TextWrapping.Wrap, Foreground = B("#bbbbbb") });
         var allowed = PropertyLayout.Attributes(type);
         attributes["id"] = Field(properties, PropertyDescriptions.Label("id"), (string?)node.Attribute("id") ?? "", "id", type);
+        if (node.Parent?.Name == "segmented")
+            attributes["segmentId"] = Field(properties, PropertyDescriptions.Label("segmentId"), (string?)node.Attribute("segmentId") ?? "", "segmentId", type);
         Dictionary<string, StackPanel> MakeGroups(StackPanel parent, bool condition = false)
         {
             var result = new Dictionary<string, StackPanel>();
@@ -134,7 +136,7 @@ public sealed partial class EditorWindow
             var current = document.Find(selected);
             string next;
             if (current.Parent == null) next = new LayoutDocument(draft.ToString()).Serialize();
-            else { current.ReplaceWith(draft); next = document.Serialize(); }
+            else { LayoutDocument.ReplaceComponent(current, draft); next = document.Serialize(); }
             CheckPreview(next);
             if (next != history.Xml) history.SetGrouped(next, propertyGroup);
             var renamed = selected != Id(draft);
@@ -158,6 +160,10 @@ public sealed partial class EditorWindow
         {
             var issue = EditorValidation.Describe(e);
             var applied = new LayoutDocument(history.Xml).Find(selected);
+            // XML validation points to the second duplicate. In the property panel
+            // the edited choice may be first, or its override may have been cleared.
+            if (e.Data["FirstSegmentElementId"] is string first && (first == Id(draft) || issue.Id == Id(draft)))
+                issue = issue with { Id = selected, Field = (string?)applied.Attribute("segmentId") != (string?)draft.Attribute("segmentId") ? "segmentId" : "id" };
             if (issue.Id == null || issue.Id == (string?)draft.Attribute("id"))
             {
                 issue = issue with { Id = selected };

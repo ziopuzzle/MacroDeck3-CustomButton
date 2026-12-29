@@ -14,6 +14,24 @@ public sealed class LayoutDocument
         Root = XElement.Parse(xml, LoadOptions.PreserveWhitespace);
     }
     public IEnumerable<XElement> Components => Root.DescendantsAndSelf().Where(e => e.Name != "style");
+    internal static string SegmentId(XElement choice) => (string?)choice.Attribute("segmentId") ?? (string)choice.Attribute("id")!;
+    internal static IEnumerable<XElement> ChildComponents(XElement parent) => parent.Elements().Where(child => child.Name != "style");
+    internal static void ReplaceComponent(XElement current, XElement draft)
+    {
+        if (current.Parent is { } parent && parent.Name == "segmented" && draft.Attribute("id") != null
+            && SegmentId(current) != SegmentId(draft))
+        {
+            // Only rewrite literal selections in this control. Bindings and channel data are user-owned.
+            foreach (var source in parent.Elements("style").Prepend(parent))
+            {
+                var mode = source.Attribute("valueMode") ?? parent.Attribute("valueMode");
+                if (string.Equals(mode?.Value.Trim(), "id", StringComparison.OrdinalIgnoreCase)
+                    && source.Attribute("value") is { } value && value.Value.Trim() == SegmentId(current))
+                    value.Value = SegmentId(draft);
+            }
+        }
+        current.ReplaceWith(draft);
+    }
     public XElement Find(string id) => Components.SingleOrDefault(e => (string?)e.Attribute("id") == id)
         ?? throw new FormatException("The selected component was not found.");
     public static bool IsContainer(XElement element) => element.Name.LocalName is "repeat" or "scroll" or "stack" or "layer" or "transform" or "modifier" or "responsive" or "variant" or "segmented";
@@ -34,19 +52,20 @@ public sealed class LayoutDocument
         _ = new LayoutRenderer(xml);
         return xml;
     }
-    private string NewId(string type)
+    private string NewId(string type, XElement? parent = null)
     {
         for (var i = 1; ; i++)
         {
             var candidate = type + i;
-            if (!Components.Any(n => (string?)n.Attribute("id") == candidate)) return candidate;
+            if (!Components.Any(n => (string?)n.Attribute("id") == candidate
+                || n.Parent == parent && (string?)n.Attribute("segmentId") == candidate)) return candidate;
         }
     }
     public string Add(string selected, string type)
     {
         _ = LayoutRenderer.Allowed(type);
         var target = Find(selected);
-        var child = new XElement(type, new XAttribute("id", NewId(type)));
+        var child = new XElement(type, new XAttribute("id", NewId(type, IsContainer(target) ? target : target.Parent)));
         switch (type)
         {
             case "repeat": child.SetAttributeValue("items", "{{items}}"); child.SetAttributeValue("direction", "vertical"); break;
@@ -90,7 +109,14 @@ public sealed class LayoutDocument
         if (original.Parent == null) throw new FormatException("The root cannot be duplicated. Wrap it in a stack first.");
         var clone = new XElement(original);
         original.AddAfterSelf(clone);
-        foreach (var node in clone.DescendantsAndSelf().Where(n => n.Name != "style")) node.SetAttributeValue("id", NewId(node.Name.LocalName));
+        foreach (var node in clone.DescendantsAndSelf().Where(n => n.Name != "style"))
+        {
+            // A copied control has its own choice namespace. Copying a choice
+            // within the same control instead needs a fresh effective ID.
+            if (node.Parent?.Name == "segmented")
+                node.SetAttributeValue("segmentId", node == clone ? null : SegmentId(node));
+            node.SetAttributeValue("id", NewId(node.Name.LocalName, node.Parent));
+        }
         return (string)clone.Attribute("id")!;
     }
     public string Delete(string selected)
@@ -106,6 +132,11 @@ public sealed class LayoutDocument
         var node = Find(selected);
         var wrapper = new XElement(container, new XAttribute("id", NewId(container)));
         if (container == "stack") wrapper.SetAttributeValue("direction", "vertical");
+        if (node.Parent?.Name == "segmented")
+        {
+            wrapper.SetAttributeValue("segmentId", SegmentId(node));
+            node.Attribute("segmentId")?.Remove();
+        }
         if (node.Parent == null) { Root = wrapper; wrapper.Add(node); }
         else { node.ReplaceWith(wrapper); wrapper.Add(node); }
         return (string)wrapper.Attribute("id")!;
@@ -123,6 +154,7 @@ public sealed class LayoutDocument
         var node = Find(selected); var parent = Find(parentId);
         if (!IsContainer(parent) || node.Parent == null || parent.AncestorsAndSelf().Contains(node))
             throw new FormatException("Cannot move into itself, its descendants or a leaf component.");
+        if (parent.Name != "segmented") node.Attribute("segmentId")?.Remove();
         node.Remove(); parent.Add(node);
     }
     public void Place(string selected, string targetId, string placement)
@@ -133,6 +165,7 @@ public sealed class LayoutDocument
         if (node == target) return;
         if (node.Parent == null || target.Parent == null || target.AncestorsAndSelf().Contains(node))
             throw new FormatException("Cannot move outside the root or into a descendant.");
+        if (target.Parent.Name != "segmented") node.Attribute("segmentId")?.Remove();
         node.Remove();
         if (placement == "before") target.AddBeforeSelf(node); else target.AddAfterSelf(node);
     }
@@ -144,7 +177,16 @@ public sealed class LayoutDocument
         node.AddFirst(new XText(text)); // Conditions and comments remain intact.
     }
     public void SetAttribute(string selected, string name, string value)
-        => Find(selected).SetAttributeValue(name, string.IsNullOrEmpty(value) ? null : value);
+    {
+        var node = Find(selected);
+        if (node.Parent?.Name == "segmented" && name is "segmentId" or "id")
+        {
+            var draft = new XElement(node);
+            draft.SetAttributeValue(name, string.IsNullOrEmpty(value) ? null : value);
+            ReplaceComponent(node, draft);
+        }
+        else node.SetAttributeValue(name, string.IsNullOrEmpty(value) ? null : value);
+    }
     public void AddStyle(string selected) => Find(selected).Add(new XElement("style", new XAttribute("when", "value >= 80")));
     public void SetStyle(string selected, int index, string attribute, string value)
         => Find(selected).Elements("style").ElementAt(index).SetAttributeValue(attribute, string.IsNullOrEmpty(value) && attribute != "when" ? null : value);

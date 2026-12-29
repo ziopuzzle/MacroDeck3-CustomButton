@@ -55,7 +55,7 @@ public sealed partial class LayoutRenderer
             horizontal = node.Name.LocalName is "stack" or "repeat" && Choice("direction", "vertical") == "horizontal";
             followAnchor = node.Name == "scroll" ? owner.FollowScroll(node, attributes, values, scope != null) : null;
             children = context.InspectTemplate
-                ? node.Elements().Where(child => child.Name != "style").Select(child => (UiElement)new UiLayer { Key = (string)child.Attribute("id")!, Children = [] }).ToArray()
+                ? LayoutDocument.ChildComponents(node).Select(child => (UiElement)new UiLayer { Key = (string)child.Attribute("id")!, Children = [] }).ToArray()
                 : node.Name == "repeat"
                 ? RepeatItems(attributes["items"], attributes.GetValueOrDefault("itemKey", ""), elementId, values, scope, RepeatAliases.Read(node))
                     .Take(owner.scrollLimits.GetValueOrDefault(elementId, int.MaxValue))
@@ -116,7 +116,7 @@ public sealed partial class LayoutRenderer
         private UiElement[] RenderChildren(IReadOnlyDictionary<string, JsonElement> data, RepeatScope? childScope)
         {
             var childContext = node.Name == "segmented" ? context with { Input = null, Modal = false } : context;
-            return node.Elements().Where(e => e.Name != "style")
+            return LayoutDocument.ChildComponents(node)
                 .Select(child => owner.Make(child, data, horizontal, childContext, childScope)
                     ?? (node.Name.LocalName is "responsive" or "segmented"
                         ? new UiLayer { Key = childScope?.NodeKey((string)child.Attribute("id")!) ?? (string)child.Attribute("id")!, Children = [] }
@@ -155,7 +155,7 @@ public sealed partial class LayoutRenderer
         private FormatException AttributeError(string name, string message) => AttributeError(name, new FormatException(message));
         private FormatException AttributeError(string name, FormatException error) =>
             AttributeError(name, attributes.GetValueOrDefault(name, ""), error);
-        private static FormatException AttributeError(string name, string raw, FormatException error)
+        internal static FormatException AttributeError(string name, string raw, FormatException error)
         {
             error.Data["LayoutAttribute"] = name;
             // These attributes already include active styles and Repeat-local evaluation.

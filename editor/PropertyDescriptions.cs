@@ -9,6 +9,10 @@ internal static class PropertyDescriptions
     internal static string? Help(string component, string attribute) => attribute switch
     {
         "id" => "Unique element ID. Valid edits apply automatically. Check the Actions tab for matching event references after changing IDs or layout structure.",
+        "segmentId" => "Optional, case-sensitive ID for this choice. Leave blank to use the element ID. Unique within this segmented control. Use up to 32 letters, digits, underscores or hyphens, starting with a letter.",
+        "valueMode" => "index uses zero-based numbers. id reads and writes the Segment ID of a direct child, falling back to its element ID. Value changed includes both the index (value) and the ID (segmentId).",
+        "key" when component == "segmented" => "Channel key for the selection. Set its initial JSON value to an index or a child ID matching the selection format. Required for interaction. Leave Display value blank.",
+        "value" when component == "segmented" => "Read-only selection. Choose a child or enter a binding. Leave Display data key blank. An unmatched ID or out-of-range index clears the selection.",
         "anchor" when component == "scroll" => "Vertical scroll only. end follows the bottom while pinned; manually scrolling away suspends following. start disables following; it is not a command to jump to the top. Requires List version 3. Supports bindings and styles.",
         "followKey" => "Experimental: display data name containing a zero-based Repeat index. On change, temporarily removes rows and follows the target plus offset. Requires one direct Repeat child. Overrides anchor while enabled; missing/negative values disable following." + ExperimentalNotice,
         "followOffset" => "Item offset from the target index. 0 aligns the target at the bottom; 1 includes the next item. This is not a pixel offset or guaranteed centering." + ExperimentalNotice,
@@ -61,6 +65,8 @@ internal static class PropertyDescriptions
         "transitionMs" => "Transition duration (ms)", "transitionProperties" => "Transition properties (space separated)", "easing" => "Transition easing", "colorSpace" => "Color interpolation space",
         "keyX" => "X data key", "keyY" => "Y data key", "leftValue" => "Left edge value", "rightValue" => "Right edge value", "topValue" => "Top edge value", "bottomValue" => "Bottom edge value", "stepX" => "X step (0 = continuous)", "stepY" => "Y step (0 = continuous)",
         "showCursorWhileTouching" => "Show cursor only while touching", "interactive" => "Enable interaction", "step" => "Value step", "key" => "Display data key",
+        "valueMode" => "Selection format (index or ID)",
+        "segmentId" => "Segment ID (defaults to element ID)",
         "shadow" => "Text shadow", "trackColor" => "Track colour", "opacity" => "Opacity (0–1)", "strokeColor" => "Stroke color", "strokeWidth" => "Stroke width", "cornerRadius" => "Corner radius", "data" => "Path (absolute coordinates)",
         "cx" => "Center X", "cy" => "Center Y", "radius" => "Radius", "startAngle" => "Start angle (degrees)", "sweepAngle" => "Sweep angle (degrees)", "points" => "Point count / polygon coordinates (x,y; x,y; …)",
         "x" => "Position from left", "y" => "Position from top", "width" => "Width", "height" => "Height", "length" => "Line length", "corner" => "Corners (square / rounded)",

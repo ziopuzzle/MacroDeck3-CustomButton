@@ -295,6 +295,60 @@ public class EditorTests
         finally { w.HostClosed = true; w.Close(); }
     }
 
+    [AvaloniaTest] public void SegmentedValueMenuTracksTheCurrentSelectionFormat()
+    {
+        const string xml = "<segmented id='mode'><text id='off'>Off</text><text id='autoLabel' segmentId='auto'>Automatic</text></segmented>";
+        var w = new EditorWindow(xml, "{}", true);
+        w.Show(); Flush(w);
+        try
+        {
+            var mode = Find<TextBox>(w, "field_valueMode");
+            Assert.That(mode.Watermark, Is.EqualTo("index"));
+            void Choose(string label)
+            {
+                var button = Find<Button>(w, "select_value");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var option = button.ContextMenu!.Items.Cast<MenuItem>().Single(i => i.Header?.ToString() == label);
+                option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                button.ContextMenu.Close(); Flush(w);
+            }
+            Choose("1 · auto");
+            Assert.That(XElement.Parse(w.LayoutXml).Attribute("value")!.Value, Is.EqualTo("1"));
+            mode.Text = "wrong"; Flush(w);
+            Assert.That(Find<TextBlock>(w, "label_valueMode").Text, Does.StartWith("⚠"));
+            mode.Text = "id"; Flush(w);
+            Choose("auto");
+            var selected = XElement.Parse(w.LayoutXml);
+            Assert.That(selected.Attribute("valueMode")!.Value, Is.EqualTo("id"));
+            Assert.That(selected.Attribute("value")!.Value, Is.EqualTo("auto"));
+            Assert.That(Find<TextBlock>(w, "warning_mode").IsVisible, Is.False);
+        }
+        finally { w.HostClosed = true; w.Close(); }
+    }
+
+    [AvaloniaTest] public void SegmentIdIsScopedToChoicesAndDuplicateWarningsFollowTheEditedChoice()
+    {
+        const string xml = "<segmented id='mode' valueMode='id' value='off'><text id='off'>Off</text><text id='autoLabel' segmentId='auto'>Automatic</text></segmented>";
+        var w = new EditorWindow(xml, "{}", true);
+        w.Show(); Flush(w);
+        try
+        {
+            Assert.That(w.GetVisualDescendants().Any(c => c.Name == "field_segmentId"), Is.False);
+            Click(w, Find<Border>(w, "block_off"));
+            var field = Find<TextBox>(w, "field_segmentId");
+            Assert.That(w.GetVisualDescendants().Any(c => c.Name == "insert_segmentId"), Is.False);
+            field.Text = "auto"; Flush(w);
+            Assert.That(Find<TextBlock>(w, "label_segmentId").Text, Does.StartWith("⚠"));
+            Assert.That(Find<TextBlock>(w, "warning_off").IsVisible, Is.True);
+            Assert.That(w.LayoutXml, Is.EqualTo(xml));
+            field.Text = "disabled"; Flush(w);
+            Assert.That(Find<TextBlock>(w, "warning_off").IsVisible, Is.False);
+            Assert.That(XElement.Parse(w.LayoutXml).Attribute("value")!.Value, Is.EqualTo("disabled"));
+            Assert.That(XElement.Parse(w.LayoutXml).Element("text")!.Attribute("segmentId")!.Value, Is.EqualTo("disabled"));
+        }
+        finally { w.HostClosed = true; w.Close(); }
+    }
+
     [AvaloniaTest] public void RepeatPropertiesAndItemSuggestionsAreEditable()
     {
         var w = new EditorWindow("<repeat id='rows' items='items' itemKey='id'><text id='label'>{{item.title}}</text></repeat>",

@@ -37,5 +37,13 @@ public class EventCatalogTests
         Assert.That(events.Select(e => e.GetProperty("localId").GetString()), Does.Contain("element-adjust").And.Contain("element-change"));
         foreach (var id in new[] { "element-adjust", "element-change" })
             Assert.That(events.Single(e => e.GetProperty("localId").GetString() == id).GetProperty("payloadParameters").EnumerateArray().Select(p => p.GetProperty("name").GetString()), Does.Contain("previousValue"));
+        foreach (var name in new[] { "segmentId", "previousSegmentId" })
+        {
+            var owners = events.Where(e => e.GetProperty("payloadParameters").EnumerateArray().Any(p => p.GetProperty("name").GetString() == name));
+            Assert.That(owners.Select(e => e.GetProperty("localId").GetString()), Is.EqualTo(new[] { "element-change" }));
+            var parameter = ButtonEvents.Definitions.Single(e => e.Id == "element-change").PayloadParameters.Single(p => p.Name == name);
+            Assert.That(parameter.Type, Is.EqualTo(MacroDeck.Sdk.Actions.ActionParameterType.String));
+            Assert.That(parameter.Required, Is.False);
+        }
     }
 }

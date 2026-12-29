@@ -118,7 +118,7 @@ public class ModalTests
     }
     [TestCase(false)]
     [TestCase(true)]
-    public async Task DialogPublishesPressAndSliderEventsUsingItsTarget(bool scrolling)
+    public async Task DialogPublishesPressSliderAndSegmentEventsUsingItsTarget(bool scrolling)
     {
         var integration = new CustomButtonIntegration();
         var context = new FakeIntegrationContext();
@@ -131,8 +131,16 @@ public class ModalTests
                 [UiDialogSurfaceAttributes.ViewId] = JsonSerializer.SerializeToElement(ShowModalAction.ViewId),
                 [UiDialogSurfaceAttributes.Data] = JsonSerializer.SerializeToElement(new
                 {
-                    channel = "details", eventWidgetId = "target-widget", initialValues = "{\"value\":42}",
-                    layout = (scrolling ? "<scroll id='viewport'>" : "") + "<stack id='details'><stack id='tap' interactive='true'><text id='label'>Tap</text></stack><slider id='slider' key='value' mainSize='20%' interactive='true'/></stack>" + (scrolling ? "</scroll>" : "")
+                    channel = "details", eventWidgetId = "target-widget", initialValues = """{"value":42,"mode":"off"}""",
+                    layout = (scrolling ? "<scroll id='viewport'>" : "") + """
+                        <stack id="details">
+                          <stack id="tap" interactive="true"><text id="label">Tap</text></stack>
+                          <slider id="slider" key="value" mainSize="20%" interactive="true"/>
+                          <segmented id="selector" key="mode" valueMode="id" mainSize="20%" interactive="true">
+                            <text id="off">Off</text><text id="autoLabel" segmentId="auto">Auto</text>
+                          </segmented>
+                        </stack>
+                        """ + (scrolling ? "</scroll>" : "")
                 })
             }
         };
@@ -142,12 +150,18 @@ public class ModalTests
         Assert.That(ButtonTests.Nodes(tree.Root).Any(n => n.Type == "ui.list"), Is.EqualTo(scrolling));
         var tap = ButtonTests.Nodes(tree.Root).Single(n => n.Id.EndsWith(".tap"));
         var slider = ButtonTests.Nodes(tree.Root).Single(n => n.Type == "ui.slider");
+        var selector = ButtonTests.Nodes(tree.Root).Single(n => n.Type == "ui.segmented");
         session.Dispatch(new() { NodeId = tap.Id, Name = "press" });
         session.Dispatch(new() { NodeId = slider.Id, Name = "change", Data = JsonSerializer.SerializeToElement(.75) });
-        Assert.That(context.Events.Published.Select(e => e.EventId), Is.EqualTo(new[] { ButtonEvents.ModalOpened, "element-press", "element-change" }));
+        Assert.That(context.Events.Published.Last().Parameters!.Value.GetProperty("value").GetDouble(), Is.EqualTo(75));
+        session.Dispatch(new() { NodeId = selector.Id, Name = "change", Data = JsonSerializer.SerializeToElement(1) });
+        Assert.That(context.Events.Published.Select(e => e.EventId), Is.EqualTo(new[] { ButtonEvents.ModalOpened, "element-press", "element-change", "element-change" }));
         foreach (var item in context.Events.Published)
             Assert.That(item.Parameters!.Value.GetProperty("widgetId").GetString(), Is.EqualTo("target-widget"));
-        Assert.That(context.Events.Published.Last().Parameters!.Value.GetProperty("value").GetDouble(), Is.EqualTo(75));
+        var selection = context.Events.Published.Last().Parameters!.Value;
+        Assert.That(selection.GetProperty("segmentId").GetString(), Is.EqualTo("auto"));
+        Assert.That(selection.GetProperty("previousSegmentId").GetString(), Is.EqualTo("off"));
+        Assert.That(integration.Hub.Read("details")["mode"].GetString(), Is.EqualTo("auto"));
         ((ButtonSession)session).Refresh();
         Assert.That(session.DrainPatches().SelectMany(p => p.Operations).Any(op => op.Op == "replace-node" && op.NodeId == tree.Root.Id), Is.False,
             "Value changes must not replace the scrolling root and reset its client-side scroll position.");

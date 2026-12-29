@@ -192,6 +192,11 @@ public sealed class CustomButtonIntegration : IPluginIntegration, IWidgetTypePro
         }
         if (input.TextValue is { } text) { payload["value"] = text; payload["previousValue"] = input.PreviousTextValue ?? ""; payload["key"] = input.DataKey; }
         if (input.Value is { } value) { payload["value"] = value; payload["previousValue"] = input.PreviousValue; payload["level"] = input.Level; payload["key"] = input.DataKey; }
+        if (input.Segments != null)
+        {
+            payload["segmentId"] = input.SegmentId;
+            payload["previousSegmentId"] = input.PreviousSegmentId;
+        }
         if (input.Position is { } position)
         {
             payload["x"] = position.X; payload["y"] = position.Y;

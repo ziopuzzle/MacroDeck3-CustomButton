@@ -80,7 +80,7 @@ public static class ExpressionInsertion
         !KeyOnly(attribute) && (IsCondition(attribute) ? choice.Condition : choice.Calculation);
     public static bool KeyOnly(string attribute) => attribute is "key" or "keyX" or "keyY" or "followKey" or "averageColorKey";
     public static bool IsCondition(string attribute) => attribute is "when" or "visibleWhen";
-    public static bool Available(string attribute) => attribute is not ("id" or "itemKey" or "itemAlias" or "indexAlias" or "keyAlias" or "averageColorKey" or "averageColorFallback");
+    public static bool Available(string attribute) => attribute is not ("id" or "segmentId" or "itemKey" or "itemAlias" or "indexAlias" or "keyAlias" or "averageColorKey" or "averageColorFallback");
 
     public static Result Insert(string text, int start, int end, string attribute, ExpressionChoice choice)
     {

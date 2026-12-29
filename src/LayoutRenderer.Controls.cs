@@ -105,9 +105,9 @@ public sealed partial class LayoutRenderer
             if (controlKey.Length > 0) DataHub.ValidateName(controlKey);
             if (Boolean("interactive", false) && controlKey.Length == 0) throw new FormatException("An interactive control needs a key to store its value.");
             if (controlKey.Length > 0 && attributes.ContainsKey("value")) throw new FormatException("Use either key or value, not both.");
-            var rawValue = controlKey.Length > 0 ? values.TryGetValue(controlKey, out var cv) ? cv.ToString() : "" : Attribute("value");
             if (node.Name == "toggle")
             {
+                var rawValue = controlKey.Length > 0 ? values.GetValueOrDefault(controlKey).ToString() : Attribute("value");
                 var on = rawValue == "1" || bool.TryParse(rawValue, out var flag) && flag;
                 if (rawValue is not ("" or "—" or "0" or "1") && !bool.TryParse(rawValue, out _)) throw new FormatException("Toggle value must be true, false, 0 or 1.");
                 return new UiToggle { Key = key, Fill = fill, MainSize = mainSize, On = on, Size = Length("size", .2, 1), LevelColor = Color("color", "#54dfcc"),
@@ -119,8 +119,10 @@ public sealed partial class LayoutRenderer
                     })] : [] };
             }
             if (children.Length == 0) throw new FormatException("Segmented needs at least one child for its choices.");
-            var selection = -1;
-            if (rawValue is not ("" or "—") && !int.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out selection)) throw new FormatException("Segmented value must be a zero-based integer index.");
+            var choices = new SegmentChoices(owner.segmentIds[node], Choice("valueMode", "index") == "id");
+            var selection = (controlKey.Length > 0 ? choices.IndexOf(values.GetValueOrDefault(controlKey)) : choices.IndexOf(Attribute("value")))
+                ?? throw AttributeError(controlKey.Length == 0 ? "value" : "key",
+                    "Segmented value must be a zero-based integer index. Use valueMode=\"id\" for a segment ID.");
             // Native segments allocate a box but do not center its content. Keep one
             // wrapper per choice so visual alignment never changes selection indices.
             var segments = children.Select(child => (UiElement)new UiStack
@@ -132,7 +134,7 @@ public sealed partial class LayoutRenderer
                 Events = context.Input != null && Boolean("interactive", false) ? [UiEventHandler.On(UiComponentEvents.Change, e =>
                 {
                     if (!e.TryGetDouble(out var index) || !double.IsFinite(index) || index != Math.Truncate(index) || index < 0 || index >= children.Length) return UiEventOutcome.Rejected("Expected a valid segment index.");
-                    Emit(new(elementId, "change", index, children.Length == 1 ? 0 : index / (children.Length - 1), controlKey, PreviousValue: selection));
+                    Emit(new(elementId, "change", index, children.Length == 1 ? 0 : index / (children.Length - 1), controlKey, PreviousValue: selection) { Segments = choices });
                     return UiEventOutcome.Accepted;
                 })] : [] };
         }

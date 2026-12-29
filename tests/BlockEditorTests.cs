@@ -7,6 +7,57 @@ namespace Ziopuzzle.CustomButton.Tests;
 
 public class BlockEditorTests
 {
+    [Test] public void GeneratedChoiceIdsAvoidOnlyLocalSegmentNamesAndGlobalElementIds()
+    {
+        var doc = new LayoutDocument("""
+            <stack id="root">
+              <segmented id="fan"><text id="fanOff" segmentId="text1"/></segmented>
+              <segmented id="lights"><text id="lightOff" segmentId="text2"/></segmented>
+            </stack>
+            """);
+        Assert.That(doc.Add("fan", "text"), Is.EqualTo("text2"));
+        Assert.DoesNotThrow(() => doc.Serialize());
+    }
+
+    [Test] public void CopyingAControlPreservesSelectionIdsAndCopyingAChoiceCreatesANewId()
+    {
+        var doc = new LayoutDocument("""
+            <stack id="root">
+              <segmented id="fan" valueMode="id" value="auto">
+                <text id="auto"/><text id="offLabel" segmentId="off"/>
+              </segmented>
+            </stack>
+            """);
+        var copy = doc.Find(doc.Duplicate("fan"));
+        Assert.That(copy.Elements().Select(e => (string?)e.Attribute("segmentId")), Is.EqualTo(new[] { "auto", "off" }));
+        Assert.That(copy.Attribute("value")!.Value, Is.EqualTo("auto"));
+        var extra = doc.Find(doc.Duplicate("offLabel"));
+        Assert.That(extra.Attribute("segmentId"), Is.Null);
+        Assert.That(extra.Attribute("id")!.Value, Is.Not.EqualTo("off"));
+        Assert.DoesNotThrow(() => doc.Serialize());
+    }
+
+    [Test] public void EditingAChoicePreservesLocalLiteralSelectionsAndLeavesBindingsAlone()
+    {
+        var doc = new LayoutDocument("""
+            <stack id="root">
+              <segmented id="fan" valueMode="id" value="auto">
+                <style when="true" value="{{mode}}"/>
+                <text id="auto"/><text id="off"/>
+              </segmented>
+            </stack>
+            """);
+        doc.SetAttribute("auto", "segmentId", "automatic");
+        Assert.That(doc.Find("fan").Attribute("value")!.Value, Is.EqualTo("automatic"));
+        Assert.That(doc.Find("fan").Element("style")!.Attribute("value")!.Value, Is.EqualTo("{{mode}}"));
+        var wrapper = doc.Wrap("auto");
+        Assert.That(doc.Find(wrapper).Attribute("segmentId")!.Value, Is.EqualTo("automatic"));
+        Assert.That(doc.Find("auto").Attribute("segmentId"), Is.Null);
+        doc.Move(wrapper, "root");
+        Assert.That(doc.Find(wrapper).Attribute("segmentId"), Is.Null);
+        Assert.DoesNotThrow(() => doc.Serialize());
+    }
+
     [Test] public void DragBetweenParentsAndAroundSiblingsPreservesSubtreesAndStyles()
     {
         var history = new LayoutEditHistory("<stack id='root'><stack id='a'><text id='t'>Hi<style when='true' color='#fff'/></text></stack><stack id='b'/></stack>");

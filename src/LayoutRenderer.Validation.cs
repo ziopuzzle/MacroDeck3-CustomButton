@@ -7,6 +7,9 @@ namespace Ziopuzzle.CustomButton;
 
 public sealed partial class LayoutRenderer
 {
+    private const string IdPattern = "^[A-Za-z][A-Za-z0-9_-]{0,31}$";
+    private readonly Dictionary<XElement, string[]> segmentIds = new();
+
     internal static string Allowed(string type) => "id fill mainSize visible visibleWhen opacity transitionMs transitionProperties easing colorSpace " + (type switch
     {
         "repeat" => "items itemKey itemAlias indexAlias keyAlias direction justify align gap padding background",
@@ -31,7 +34,7 @@ public sealed partial class LayoutRenderer
         "dial" => "value key fallback min max step startAngle endAngle color thickness interactive",
         "toggle" => "value key size color interactive",
         "text-field" => "value key placeholder size interactive",
-        "segmented" => "value key color interactive",
+        "segmented" => "value key valueMode color interactive",
         "trackpad" => "keyX keyY leftValue rightValue topValue bottomValue stepX stepY color background interactive showCursorWhileTouching",
         "rect" => "coordinates x y width height color corner cornerRadius strokeColor strokeWidth gradient endColor gradientAngle gradientX gradientY",
         "circle" or "capsule" => "coordinates x y width height color strokeColor strokeWidth gradient endColor gradientAngle gradientX gradientY",
@@ -56,6 +59,13 @@ public sealed partial class LayoutRenderer
             try
             {
                 if (node.Name.Namespace != XNamespace.None) throw new FormatException("XML namespaces are not supported.");
+                if (node.Attribute("segmentId") is { } segmentId)
+                {
+                    if (node.Parent?.Name != "segmented" || node.Name == "style")
+                        throw FieldError(segmentId, "Set segmentId only on a direct child of segmented.");
+                    if (!Regex.IsMatch(segmentId.Value, IdPattern))
+                        throw FieldError(segmentId, "Segment IDs must begin with a letter and contain at most 32 letters, digits, underscores or hyphens.");
+                }
                 if (node.Name.LocalName == "style")
                 {
                     if (node.Attributes().Any(a => a.Name.LocalName is "itemAlias" or "indexAlias" or "keyAlias"))
@@ -70,10 +80,11 @@ public sealed partial class LayoutRenderer
                     continue;
                 }
                 var id = (string?)node.Attribute("id") ?? throw new FormatException("Each component needs an id.");
-                if (!Regex.IsMatch(id, "^[A-Za-z][A-Za-z0-9_-]{0,31}$")) throw new FormatException($"Invalid ID '{id}': IDs must begin with a letter and contain at most 32 letters, digits, underscores or hyphens.");
+                if (!Regex.IsMatch(id, IdPattern)) throw new FormatException($"Invalid ID '{id}': IDs must begin with a letter and contain at most 32 letters, digits, underscores or hyphens.");
                 if (ids.TryGetValue(id, out var first)) throw new FormatException($"Duplicate ID '{id}'. First defined on <{first.Name}> at line {((IXmlLineInfo)first).LineNumber}, column {((IXmlLineInfo)first).LinePosition}.");
                 ids.Add(id, node);
                 var allowed = Allowed(node.Name.LocalName);
+                if (node.Parent?.Name == "segmented") allowed += " segmentId";
                 if (node.Name == "repeat")
                 {
                     _ = RepeatAliases.Read(node);
@@ -101,7 +112,29 @@ public sealed partial class LayoutRenderer
             }
             catch (FormatException e) { throw LocatedError(node, e); }
         }
+        // Validate effective IDs (including the XML ID fallback) once, even for
+        // hidden choices. SDK keys can differ from these IDs inside a Repeat.
+        foreach (var control in nodes.Where(n => n.Name == "segmented"))
+        {
+            var seen = new Dictionary<string, XElement>(StringComparer.Ordinal);
+            var orderedIds = new List<string>();
+            foreach (var choice in LayoutDocument.ChildComponents(control))
+            {
+                var id = LayoutDocument.SegmentId(choice);
+                orderedIds.Add(id);
+                if (seen.TryAdd(id, choice)) continue;
+                var first = seen[id].Attribute("id")!.Value;
+                var field = choice.Attribute("segmentId") ?? choice.Attribute("id")!;
+                var error = LocatedError(choice, FieldError(field,
+                    $"Duplicate segment ID '{id}' in '{control.Attribute("id")!.Value}'. Already used by '{first}'. Set a different segmentId on one of the choices."));
+                error.Data["FirstSegmentElementId"] = first;
+                throw error;
+            }
+            segmentIds.Add(control, orderedIds.ToArray());
+        }
     }
+    private static FormatException FieldError(XAttribute field, string message) =>
+        ComponentRenderer.AttributeError(field.Name.LocalName, field.Value, new FormatException(message));
     private static FormatException LocatedError(XElement node, Exception error)
     {
         var location = (IXmlLineInfo)node;

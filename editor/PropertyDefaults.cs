@@ -72,6 +72,7 @@ internal static class PropertyDefaults
         "x" or "y" when type != "line" => "0",
         "data" => "M0 0 L1 0.5 L0 1 Z",
         "corner" => "square",
+        "valueMode" => "index",
         "cornerRadius" => "6%",
         "strokeWidth" => type == "text" ? "0" : "1%",
         "gradient" => "none",

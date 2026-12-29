@@ -54,12 +54,31 @@ public sealed partial class EditorWindow
             AddColorPicker(row, box, attribute, value);
         var options = LayoutOptions.Choices(component, attribute);
         if (options.Length > 0) AddValueMenu(row, box, attribute, "▾", "Suggested values", new[] { ("Use default", "") }.Concat(options.Select(o => (o, o))));
+        if (component == "segmented" && attribute == "value")
+            AddValueMenu(row, box, attribute, "▾", "Select a read-only segment by index or ID", SegmentValues(condition));
         if (ExpressionInsertion.KeyOnly(attribute) || attribute == "items")
             AddValueMenu(row, box, attribute, "▾", "Select a display data name (replaces the field; no value binding)",
                 new[] { ("Clear", "") }.Concat(DisplayDataNames(includeRepeated: attribute == "items").Select(k => (k, k))));
         if (!ExpressionInsertion.KeyOnly(attribute) && ExpressionInsertion.Available(attribute)) AddExpressionPicker(row, box, attribute);
         var groupKey = Guid.NewGuid().ToString();
         box.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty && !rebuilding) { propertyGroup = groupKey; propertyDirty = true; updateDraftDescription?.Invoke(); } }; row.Children.Add(box); panel.Children.Add(row); return box;
+    }
+
+    private IEnumerable<(string Label, string Value)> SegmentValues(int? condition)
+    {
+        // Evaluate when the menu opens so edits to the format take effect immediately.
+        var mode = propertyFields[(condition, "valueMode")].Box.Text;
+        if (string.IsNullOrWhiteSpace(mode)) mode = propertyFields[(null, "valueMode")].Box.Text;
+        var byId = string.Equals(mode?.Trim(), "id", StringComparison.OrdinalIgnoreCase);
+        var choices = LayoutDocument.ChildComponents(new LayoutDocument(history.Xml).Find(selected));
+        yield return ("Clear", "");
+        var index = 0;
+        foreach (var choice in choices)
+        {
+            var id = LayoutDocument.SegmentId(choice);
+            yield return byId ? (id, id) : ($"{index} · {id}", index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            index++;
+        }
     }
 
     private void AddImageBrowser(DockPanel row, TextBox box)
@@ -101,7 +120,7 @@ public sealed partial class EditorWindow
     private void AddValueMenu(DockPanel row, TextBox box, string attribute, string title, string tooltip, IEnumerable<(string Label, string Value)> entries)
     {
         var button = Button(title, () => { }); ToolTip.SetTip(button, T(tooltip)); button.Margin = new Thickness(4, 0, 0, 0);
-        if (ExpressionInsertion.KeyOnly(attribute)) button.Name = "select_" + attribute;
+        if (ExpressionInsertion.KeyOnly(attribute) || attribute == "value") button.Name = "select_" + attribute;
         button.Click += (_, _) =>
         {
             var menu = new ContextMenu();
